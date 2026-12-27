@@ -1,0 +1,127 @@
+#pragma once
+
+#include <stdint.h>
+#include <string.h>
+#include "Vehicle.h"
+
+// What the car has learned about tyre grip, from the steering it asked for and the motion it measured.
+// Two layers: one friction estimate that reacts within a few scans, and one factor per track section
+// that changes once per lap.
+class GripLearner {
+ public:
+  static constexpr int sections = 32;
+  static constexpr float nominal = 1.45f;
+  static constexpr float lowestGrip = 1.1f;
+  static constexpr float lowestFactor = 0.85f, highestFactor = 1.04f;
+
+  void reset() { *this = GripLearner(); }
+
+  float grip() const { return friction; }
+
+  // Factor on the speed profile's grip at a position along the lap, 0 to 1.
+  float factor(float along) const {
+    const float s = along * sections - 0.5f + sections;
+    const int i = int(s);
+    const float t = s - i, a = section[i % sections].factor, b = section[(i + 1) % sections].factor;
+    return a + t * (b - a);
+  }
+
+  // Compare the requested heading change with the measured one. The tyres follow the steering up to
+  // their limit, so a lasting shortfall in a fast corner shows the limit itself.
+  void observeTurn(float requested, float measured, float distance, float dt) {
+    if (dt <= 0 || dt > 0.16f) {
+      filled = slipping = 0;
+      return;
+    }
+    turns[next] = {requested, measured, distance, dt};
+    next = (next + 1) % window;
+    if (filled < window && ++filled < window) return;
+    Turn sum = {};
+    for (const Turn& t : turns) sum = {sum.requested + t.requested, sum.measured + t.measured,
+                                     sum.distance + t.distance, sum.dt + t.dt};
+    const float speed = sum.distance / sum.dt;  // Measured, not the filtered estimate
+    // Drop the newest or the oldest scan. The link latency is not known exactly, so the request may lead
+    // or trail the motion by up to a scan: only a shortfall that survives both alignments is slip.
+    const Turn& first = turns[next];
+    const Turn& last = turns[(next + window - 1) % window];
+    const float weight = 9.81f + 0.6125f * 2.4f * speed * speed / Vehicle::mass;
+    const float asked = speed / weight * fminf(fabsf(sum.requested - first.requested) / (sum.dt - first.dt),
+                                               fabsf(sum.requested - last.requested) / (sum.dt - last.dt));
+    const float got = speed / weight * fmaxf(fabsf(sum.measured - first.measured) / (sum.dt - first.dt),
+                                             fabsf(sum.measured - last.measured) / (sum.dt - last.dt));
+    // A lost reply also leaves a shortfall, but only in the scans next to it. Slip fills both halves.
+    float half[2][2] = {};
+    for (int i = 0; i < window; ++i) {
+      const Turn& t = turns[(next + i) % window];
+      half[i * 2 / window][0] += t.requested;
+      half[i * 2 / window][1] += t.measured;
+    }
+    const bool lasting = fabsf(half[0][0]) > halfRatio * fabsf(half[0][1]) && fabsf(half[1][0]) > halfRatio * fabsf(half[1][1]);
+    const bool slip = speed > 6 && asked > 1.05f && got > 0.9f && asked > slipRatio * got && lasting;
+    if (!slip) {
+      slipping = 0;
+      return;
+    }
+    worstSlip = fmaxf(worstSlip, asked / got - 1);
+    if (++slipping < slipScans) return;
+    slipped = true;
+    if (got < friction) friction = fmaxf(lowestGrip, friction + 0.4f * (got - friction));
+  }
+
+  // Tracking of the racing line at a position along the lap.
+  void observeTracking(float along, float lateral, float heading, float excessSpeed) {
+    Section& s = section[index(along)];
+    const float strain = fmaxf(fmaxf(fabsf(lateral) / 0.45f, fabsf(heading) / 0.12f),
+                               fmaxf(excessSpeed / 1.5f, worstSlip / 0.06f));
+    worstSlip = 0;
+    s.strain = fmaxf(s.strain, strain);
+    s.seen = true;
+  }
+
+  // Once per lap: small steps up where the car had margin, a large one down where it was at the limit.
+  void finishLap() {
+    for (int i = 0; i < sections; ++i) {
+      Section& s = section[i];
+      if (!s.seen || s.strain <= 1) continue;
+      // The mistake is usually made before the corner, so the sections leading into it pay as well.
+      penalize(s, 0.95f);
+      penalize(section[(i + sections - 1) % sections], 0.97f);
+      penalize(section[(i + sections - 2) % sections], 0.98f);
+    }
+    for (Section& s : section) {
+      if (s.seen && !s.penalized && s.strain < 0.7f) s.factor = fminf(s.ceiling, s.factor + 0.01f);
+      s.strain = 0;
+      s.seen = s.penalized = false;
+    }
+    // One slip event may be a measurement error. Recover from it slowly, but not after a second one.
+    if (slipped) ++slipLaps;
+    else if (slipLaps < 2) friction = fminf(nominal, friction + 0.015f);
+    slipped = false;
+  }
+
+ private:
+  struct Section {
+    float factor = 1, ceiling = highestFactor, strain = 0;
+    bool seen = false, penalized = false;
+  };
+  Section section[sections];
+
+  struct Turn {
+    float requested, measured, distance, dt;
+  };
+  static constexpr int window = 7, slipScans = 3;
+  static constexpr float slipRatio = 1.05f, halfRatio = 1.04f;
+  Turn turns[window] = {};
+  int next = 0, filled = 0, slipping = 0, slipLaps = 0;
+  float friction = nominal, worstSlip = 0;
+  bool slipped = false;
+
+  static int index(float along) { return int(bound(along, 0, 0.9999f) * sections); }
+
+  static void penalize(Section& s, float by) {
+    // Remember the level that failed, so the factor settles below it instead of oscillating.
+    s.ceiling = fminf(s.ceiling, fmaxf(lowestFactor, s.factor * (0.5f + 0.5f * by)));
+    s.factor = fmaxf(lowestFactor, fminf(s.factor * by, s.ceiling));
+    s.penalized = true;
+  }
+};

@@ -21,11 +21,13 @@ class Odometry {
   Vehicle vehicle;
   Pose2D pose = {};
   float distance = 0;
+  float requestedBend = 0;  // Mean curvature the steering asked for in the last update, without tyre slip
+  float elapsed = 0;        // Duration of the last update, s
 
   void reset() {
     vehicle = {};
     pose = {};
-    distance = 0;
+    distance = requestedBend = elapsed = 0;
     previousCount = 0;
     previousTime = 0;
     initialized = false;
@@ -58,6 +60,8 @@ class Odometry {
     // Integrate true elapsed simulation time in fine substeps without wiping global SLAM pose or map.
     if (rawDt > 0.45f) previousCount = 0;
     const float dt = fminf(rawDt, 1.2f);
+    elapsed = dt;
+    requestedBend = 0;
 
     int count = detectedCount;
     if (dt > 0) {
@@ -68,8 +72,9 @@ class Odometry {
       const float subDt = dt / substeps;
       for (int i = 0; i < substeps; ++i) {
         // The reply to the previous scan only reached the car after the link latency.
-        const float elapsed = (i + 0.5f) * subDt;
-        vehicle.advance(elapsed >= 0.20f ? fullBrake : (elapsed < latency ? older : latest), subDt);
+        const float since = (i + 0.5f) * subDt;
+        vehicle.advance(since >= 0.20f ? fullBrake : (since < latency ? older : latest), subDt);
+        requestedBend += tanf(vehicle.steering) / Vehicle::wheelbase / substeps;
       }
       const float predictedSpeed = vehicle.speed;
       Point relPos = vehicle.position;

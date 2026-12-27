@@ -32,7 +32,15 @@ class Driver {
     if (trackMap.lost()) {
       trackMap.reset();
       odometry.rebase();
+      travelledTo = {};
     }
+    if (!sessionReset && !trackMap.jumped()) {
+      const float travelled = hypotf(odometry.pose.x - travelledTo.x, odometry.pose.y - travelledTo.y);
+      trackMap.learned.observeTurn(odometry.requestedBend * travelled, angleDelta(odometry.pose.yaw, travelledTo.yaw),
+                                   travelled, odometry.elapsed);
+    }
+    odometry.vehicle.grip = trackMap.learned.grip();
+    corridor.gripScale = trackMap.learned.grip() / GripLearner::nominal;
     const Vehicle& vehicle = odometry.vehicle;
     // The reply takes effect one link latency after the scan, so plan from where the car will be then.
     ahead = vehicle;
@@ -42,6 +50,7 @@ class Driver {
     findCorridor(count, sessionReset);
     odometry.updateSides(coneSides, count);
     trackMap.update(odometry.pose, odometry.distance, cones, coneSides, hits, corridor);
+    travelledTo = odometry.pose;
     TrackMap::Reference reference;
     const Pose2D& pose = odometry.pose;
     const float c = cosf(pose.yaw), s = sinf(pose.yaw);
@@ -63,6 +72,8 @@ class Driver {
       if (attackMode) {
         filteredLimit = 0;
         followLine(result, reference);
+        trackMap.learned.observeTracking(trackMap.progress(), reference.lateral, reference.heading,
+                                         ahead.speed - reference.speed);
       } else {
         explore(result, goal, bend, count);
       }
@@ -82,6 +93,7 @@ class Driver {
   Point cones[Odometry::maxCones];
   int8_t coneSides[Odometry::maxCones] = {};
   float filteredLimit = 0;
+  Pose2D travelledTo = {};  // Map pose after the previous scan
   Odometry odometry;
   TrackMap trackMap;
   Input older = fullBrake, latest = fullBrake;  // Replies to the two previous scans
@@ -98,7 +110,7 @@ class Driver {
   void explore(Command& result, Point goal, float bend, int count) {
     const float curvature = 2 * goal.y / fmaxf(1, goal.x * goal.x + goal.y * goal.y);
     const float effCurv = fmaxf(0.0f, fabsf(curvature) - 0.012f);
-    const float latGrip = 12.6f + 0.0058f * ahead.speed * ahead.speed;
+    const float latGrip = corridor.gripScale * (12.6f + 0.0058f * ahead.speed * ahead.speed);
     const float curveCap = effCurv > 1e-4f ? sqrtf(latGrip / effCurv) : 60.0f;
     const float rawLimit = fminf(corridor.speed, curveCap);
     if (filteredLimit <= 0.1f || rawLimit <= filteredLimit) {
@@ -173,11 +185,11 @@ class Driver {
     const float motor = fminf(3300.0f, 80000.0f * Vehicle::efficiency / fmaxf(v, 0.1f));
     const float force = Vehicle::mass * (ref.accel + 4.0f * (target - v)) + resist;
     const float throttle = bound(force / motor, 0.0f, 1.0f);
-    const float brake = force < -60.0f ? bound(-force / (1.45f * load), 0.0f, 1.0f) : 0.0f;
+    const float brake = force < -60.0f ? bound(-force / (ahead.grip * load), 0.0f, 1.0f) : 0.0f;
     // Steering at the grip limit leaves nothing for the brakes: the car then holds its speed through the
     // corner and runs wide. Reserve the share of the friction circle that the requested braking needs.
     const float braking = fminf(brake, 0.6f);
-    const float lateralGrip = 0.985f * 1.45f * load * sqrtf(1 - braking * braking);
+    const float lateralGrip = 0.985f * ahead.grip * load * sqrtf(1 - braking * braking);
     const float maxSteer = v < 2.5f ? Vehicle::maxSteering
                                     : fminf(Vehicle::maxSteering, atanf(Vehicle::wheelbase * lateralGrip / (Vehicle::mass * v * v)));
     const float angle = bound(atanf(Vehicle::wheelbase * curvature), -maxSteer, maxSteer);
@@ -274,11 +286,11 @@ class Driver {
     }
   }
 
-  static float trailBrakeSteerLimit(float speed, float brake) {
+  static float trailBrakeSteerLimit(float speed, float brake, float grip) {
     if (speed < 2.5f) return Vehicle::maxSteering;
     const float pressure = 0.6125f * speed * speed;
     const float load = Vehicle::mass * 9.81f + pressure * 2.4f;
-    const float maxLatAccel = 1.45f * load / Vehicle::mass;
+    const float maxLatAccel = grip * load / Vehicle::mass;
     // Giving up 30% of the lateral grip frees about 70% of the tire for braking.
     const float latShare = brake > 0.05f ? (1.0f - 0.3f * fminf(1.0f, brake * 1.2f)) : 0.98f;
     const float maxCurv = (latShare * maxLatAccel) / (speed * speed);
@@ -307,7 +319,7 @@ class Driver {
             const float decay = step < 3 ? 0.7f : 0.3f;
             rawAngle = atanf(Vehicle::wheelbase * curv) + bias * decay;
           }
-          const float maxSteer = trailBrakeSteerLimit(predicted.speed, brake);
+          const float maxSteer = trailBrakeSteerLimit(predicted.speed, brake, predicted.grip);
           const float stepAngle = bound(rawAngle, -maxSteer, maxSteer);
           if (!step) {
             firstAngle = stepAngle;

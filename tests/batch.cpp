@@ -258,6 +258,7 @@ struct Run {
   std::vector<Lap> laps;  // Completed laps, then the unfinished one
   int completed = 0;
   bool offTrack = false, stuck = false;
+  float grip = 0, factor = 0, lowestFactor = 0;  // Learned by the driver at the end of the run
   int dropped = 0, recoveries = 0;   // Map resets after a closure, pose jumps above 1.5 m
   double droppedAt = 0, maxSteerJump = 0, maxPoseError = 0;
 };
@@ -493,6 +494,17 @@ Run simulate(int level, int seed, const Options& options) {
         lap.time = car.elapsed - lapStart;
         lapStart = car.elapsed;
         measureMap(track, scanned, *driver, lap);
+#ifndef OLD_MAP
+        const GripLearner& learned = driver->map().learned;
+        run.grip = learned.grip();
+        run.factor = 0;
+        run.lowestFactor = 9;
+        for (int q = 0; q < GripLearner::sections; ++q) {
+          const float f = learned.section[q].factor;
+          run.factor += f / GripLearner::sections;
+          run.lowestFactor = std::min(run.lowestFactor, f);
+        }
+#endif
         if (car.laps < options.laps) run.laps.push_back(Lap());
         else break;
       }
@@ -626,6 +638,15 @@ int main(int argc, char** argv) {
     std::printf("\n       phantoms  ");
     for (int k = 0; k < options.laps; ++k) std::printf(" %d", phantoms[k]);
     std::printf("\n       map dropped %d, pose recovered %d, largest steering step %.2f\n", dropped, recovered, jump);
+    double grip = 0, factor = 0, least = 9, leastGrip = 9;
+    int n = 0;
+    for (const Run& r : runs) {
+      if (r.level != l || r.offTrack || r.stuck) continue;
+      ++n, grip += r.grip, factor += r.factor, least = std::min<double>(least, r.lowestFactor);
+      leastGrip = std::min<double>(leastGrip, r.grip);
+    }
+    std::printf("       learned grip %.3f (least %.2f), section factor %.3f (least %.2f)\n", grip / std::max(1, n), leastGrip,
+                factor / std::max(1, n), least);
     if (!failed.empty()) std::printf("       failed: %s\n", failed.c_str());
   }
   if (csv) std::fclose(csv);

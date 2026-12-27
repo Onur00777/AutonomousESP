@@ -13,6 +13,7 @@ struct Corridor {
   int count = 0;
   float speed = 0;
   float observedWidth = 4.5f;
+  float gripScale = 1;  // Estimated tyre friction relative to the nominal one
 
   // Express the gates in a frame moved by the given displacement and drop the ones already passed.
   void transport(Point moved, float turned) {
@@ -191,17 +192,17 @@ struct Corridor {
     }
     // Safe entry speed for the tightest plausible unseen corner beyond the visible horizon.
     const float minRadius = bound(4.0f + (observedWidth - 4.0f) * 4.2f, 3.8f, 8.6f);
-    constexpr float cornerGrip = 10.4f;
+    const float cornerGrip = 10.4f * gripScale;
     float v = sqrtf(cornerGrip * minRadius);
     for (int i = count - 1; i >= 0; --i) {
       Gate& g = gates[i];
       const float station = fminf(g.station, end);
       const float effectiveBend = fmaxf(0.0f, fabsf(g.bend) - 0.012f);
-      const float latGrip = 11.6f + 0.005f * v * v;
+      const float latGrip = gripScale * (11.6f + 0.005f * v * v);
       const float curveLimit = effectiveBend > 1e-4f ? sqrtf(latGrip / effectiveBend) : 60.0f;
       v = fminf(v, curveLimit);
       // Respect the tire friction circle: reduce longitudinal braking budget when lateral grip is in use.
-      const float totalGrip = 14.2f + 0.006f * v * v;
+      const float totalGrip = gripScale * (14.2f + 0.006f * v * v);
       const float latUsed = fminf(totalGrip * 0.92f, v * v * effectiveBend);
       const float availBrake = 0.75f * sqrtf(fmaxf(9.0f, totalGrip * totalGrip - latUsed * latUsed));
       v = fminf(curveLimit, sqrtf(v * v + 2.0f * availBrake * fmaxf(0.0f, end - station)));
@@ -209,7 +210,7 @@ struct Corridor {
       end = station;
     }
     const float b0 = fmaxf(0.0f, fabsf(gates[0].bend) - 0.012f);
-    const float totalGrip0 = 14.2f + 0.006f * v * v;
+    const float totalGrip0 = gripScale * (14.2f + 0.006f * v * v);
     const float latUsed0 = fminf(totalGrip0 * 0.92f, v * v * b0);
     const float availBrake0 = 0.75f * sqrtf(fmaxf(9.0f, totalGrip0 * totalGrip0 - latUsed0 * latUsed0));
     speed = sqrtf(v * v + 2.0f * availBrake0 * fmaxf(0.0f, end));
