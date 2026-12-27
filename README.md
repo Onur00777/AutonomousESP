@@ -16,6 +16,12 @@ Zar düğmesi yeni bir rastgele pist oluşturur. Bir pisti tekrar açmak için z
 
 Mavi koniler sürüş yönüne göre sol sınırı, sarı koniler sağ sınırı gösterir. Koniler pistin merkez hattı boyunca yaklaşık 3,2 m arayla çiftler halinde yerleştirilir.
 
+### Pisti fareyle çizme
+
+**Pisti kendin çiz** düğmesi çizim ekranını açar. Farenin sol tuşunu basılı tutup turu tek seferde çiz. Bıraktığında yol yumuşatılır, kapanır ve konileri yerleştirilir. **Düzenle** ile beyaz noktaları sürükleyebilir, yola tıklayıp nokta ekleyebilir, çift tıklayıp nokta silebilirsin. **Başlangıç** ile başlangıç çizgisini seçersin, seçmezsen en düz yere konur. Yol genişliği, sürüş yönü, geri alma (Ctrl+Z) ve temizleme de buradadır. Son çizim tarayıcıda saklanır.
+
+Çizilen pist, aynı genişlikteki rastgele pistlerle aynı en küçük viraj yarıçapını kullanır (4 m, 6 m veya 9 m). Uzunluk 140–430 m olmalıdır, çünkü kart haritayı 120 m'den sonra kapatır ve belleği sınırlıdır. Daha keskin virajlar otomatik açılır. Düzeltilemeyen yerler kırmızı görünür ve o pistte sürüş başlatılamaz.
+
 ## Sürüş
 
 **ESP32 bağla** düğmesiyle kartın USB portunu seç. İlk geçerli sürüş komutuyla araç hareket eder. **Duraklat** simülasyonu dondurur. **Sıfırla** aracı başlangıca alır ve tur sürelerini sıfırlar. Yeni pist üretildiğinde veya simülasyon devam ettirildiğinde kart yeni bir tarama üzerinden karar verir.
@@ -28,7 +34,7 @@ Mavi koniler sürüş yönüne göre sol sınırı, sarı koniler sağ sınırı
 
 - `track.js` kapalı bir kübik B-spline üretir. Viraj yarıçapını ve uzak pist bölümleri arasındaki mesafeyi kontrol eder. Pist geometrisi simülatörün dünya modelidir.
 - `physics.js` 120 Hz sabit adımlı kinematik bisiklet modeliyle aracın hareketini hesaplar. Self-Drive'daki örnek elektrikli araç profili kullanılır. Sürücü dahil kütle 300 kg, güç 80 kW, dingil mesafesi 1,65 m, azami çekiş kuvveti 3300 N ve lastik sürtünme katsayısı 1,45'tir. Yanal ve boyuna kuvvetler aynı tutunma sınırını paylaşır.
-- `app.js` ESP32'nin gaz, fren ve direksiyon komutlarını uygular. `render.js` dünyayı ve aracı çizer. Bağlantı kesilirse veya son geçerli komutun dayandığı tarama 200 ms'den eskiyse simülatör frene basar.
+- `app.js` ESP32'nin gaz, fren ve direksiyon komutlarını uygular. `render.js` ve `cockpit.js` dünyayı ve aracı çizer. `scenery.js` her piste özgü gökyüzü, dağ ve ağaçları üretir. Manzara yalnızca görüntüdür, LiDAR ölçümlerine ve karta girmez. Ağaçlar bu yüzden sensör menzilinin dışındadır. Bağlantı kesilirse veya son geçerli komutun dayandığı tarama 200 ms'den eskiyse simülatör frene basar.
 
 ## Sanal LiDAR
 
@@ -138,6 +144,12 @@ Harita hatası testi pozu bir koni kaydırır, haritayı bilerek yanlış kapat�
 node tests/faults.cjs ./batch
 g++ -std=c++11 tests/grip.cpp -o grip
 ./grip
+```
+
+Çizim testi, elle çizilmiş gibi titrek ve keskin çizgilerden pist üretip firmware'i bu pistlerde sürer.
+
+```sh
+node tests/drawn.cjs ./vcu 30 3
 ```
 
 Yığın testi, firmware'deki hiçbir fonksiyonun 2 KB'tan fazla yerel bellek kullanmadığını denetler. PC'deki yığın çok daha büyük olduğu için sürüş testi bu hatayı yakalayamaz.

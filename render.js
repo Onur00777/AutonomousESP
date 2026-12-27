@@ -36,21 +36,61 @@ const Renderer = (() => {
     ctx.stroke();
   }
 
+  // Grass, trees and shadows seen from above.
+  function terrain(ctx, track, left, top, width, height) {
+    const { theme, trees } = Scenery.of(track);
+    ctx.fillStyle = Scenery.css(Scenery.mix(theme.grass[0], theme.grass[1], 0.75));
+    ctx.fillRect(left, top, width, height);
+    for (const [name, density] of [["grassCoarse", 6], ["grassFine", 34]]) {
+      const pattern = Scenery.pattern(ctx, name);
+      pattern.setTransform(new DOMMatrix().scale(1 / density));
+      ctx.globalAlpha = name === "grassCoarse" ? 0.55 : 1;
+      ctx.fillStyle = pattern;
+      ctx.fillRect(left, top, width, height);
+    }
+    ctx.globalAlpha = 1;
+    const visible = trees.filter(p => p.x > left - 4 && p.y > top - 4 && p.x < left + width + 4 && p.y < top + height + 4);
+    for (const tree of visible) {
+      const radius = 1.8 * tree.size;
+      ctx.fillStyle = "rgba(8, 16, 10, 0.35)";
+      ctx.beginPath();
+      ctx.arc(tree.x + 0.8, tree.y + 0.9, radius, 0, 2 * Math.PI);
+      ctx.fill();
+      const fill = ctx.createRadialGradient(tree.x - 0.5, tree.y - 0.6, 0.1, tree.x, tree.y, radius);
+      fill.addColorStop(0, tree.kind < 4 ? "#5f8a4c" : "#8aa552");
+      fill.addColorStop(1, tree.kind < 4 ? "#1f3a28" : "#3f5c2a");
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      for (let k = 0; k <= 18; k++) {
+        const angle = k * Math.PI / 9, r = radius * (k % 2 ? 0.86 : 1);
+        ctx.lineTo(tree.x + r * Math.cos(angle), tree.y + r * Math.sin(angle));
+      }
+      ctx.fill();
+    }
+  }
+
   function road(ctx, track, scale, compact) {
     ctx.lineJoin = "round";
-    stroke(ctx, track.center, "#080d13", track.width + 1.2);
-    stroke(ctx, track.center, "#202c38", track.width + 0.75);
-    stroke(ctx, track.center, "#303b47", track.width);
     if (compact) {
+      stroke(ctx, track.center, "#080d13", track.width + 1.2);
+      stroke(ctx, track.center, "#303b47", track.width);
       stroke(ctx, track.center, "#a4b5bf", 1.6 / scale);
       return;
     }
+    stroke(ctx, track.center, "#6b624a88", track.width + 1.5);
+    stroke(ctx, track.center, "#5e5844", track.width + 0.8);
+    stroke(ctx, track.center, "#4d5257", track.width);
+    const asphalt = Scenery.pattern(ctx, "asphalt");
+    asphalt.setTransform(new DOMMatrix().scale(1 / 40));
+    stroke(ctx, track.center, asphalt, track.width);
+    stroke(ctx, track.center, "#0c0e1222", 1.7);
     for (const edge of [track.left, track.right]) {
-      stroke(ctx, edge, "#bac6cf", Math.max(0.09, 1.15 / scale));
+      stroke(ctx, edge, "#e4e8e6", Math.max(0.1, 1.15 / scale));
     }
     ctx.save();
     const start = track.center[0];
     ctx.translate(start.x, start.y);
+    ctx.rotate(start.heading);
     const square = track.width / 12;
     for (let row = 0; row < 12; row++) {
       for (let col = 0; col < 3; col++) {
@@ -60,17 +100,18 @@ const Renderer = (() => {
     }
     ctx.restore();
     for (const cone of track.cones) {
-      const radius = Math.max(0.16, 3.5 / scale);
+      const radius = Math.max(0.16, 3 / scale);
+      ctx.fillStyle = "#0009";
+      ctx.beginPath();
+      ctx.arc(cone.x + radius * 0.35, cone.y + radius * 0.4, radius * 1.1, 0, 2 * Math.PI);
+      ctx.fill();
       ctx.beginPath();
       ctx.arc(cone.x, cone.y, radius, 0, 2 * Math.PI);
-      ctx.fillStyle = cone.side === "left" ? "#398aff" : "#ffcb36";
+      ctx.fillStyle = cone.side === "left" ? "#2f7ff0" : "#ffc627";
       ctx.fill();
-      ctx.lineWidth = 1.4 / scale;
-      ctx.strokeStyle = "#101820";
-      ctx.stroke();
       ctx.beginPath();
-      ctx.arc(cone.x, cone.y, radius * 0.42, 0, 2 * Math.PI);
-      ctx.fillStyle = "#ffffff70";
+      ctx.arc(cone.x, cone.y, radius * 0.45, 0, 2 * Math.PI);
+      ctx.fillStyle = cone.side === "left" ? "#f4f6f8" : "#22262c";
       ctx.fill();
     }
   }
@@ -98,34 +139,54 @@ const Renderer = (() => {
     // Maintain a legible marker in the overview. Close views use metre dimensions.
     const size = Math.max(1, 23 / scale);
     ctx.scale(size, size);
-    ctx.fillStyle = "#ff705c";
-    ctx.beginPath();
-    ctx.moveTo(1.48, 0);
-    ctx.lineTo(1.08, -0.21);
-    ctx.lineTo(1.08, 0.21);
-    ctx.fill();
+    const shape = (points, color) => {
+      for (const side of [1, -1]) {
+        ctx.beginPath();
+        for (const [x, y] of points) ctx.lineTo(x, side * y);
+        ctx.closePath();
+        ctx.fillStyle = color;
+        ctx.fill();
+      }
+    };
+    ctx.save();
+    ctx.translate(0.1, 0.12);
+    shape([[-1, 0], [-1, 0.5], [0.9, 0.62], [1.5, 0.6], [1.5, 0]], "#0006");
+    ctx.restore();
+    ctx.strokeStyle = "#1a2027";
+    ctx.lineWidth = 0.04;
     for (const x of [-0.825, 0.825]) {
-      for (const y of [-0.36, 0.36]) {
+      for (const y of [-0.58, 0.58]) {
+        ctx.beginPath();
+        ctx.moveTo(x - 0.22, y * 0.3);
+        ctx.lineTo(x, y);
+        ctx.lineTo(x + 0.2, y * 0.25);
+        ctx.stroke();
         ctx.save();
         ctx.translate(x, y);
         if (x > 0) ctx.rotate(car.steering);
-        ctx.fillStyle = "#080c11";
-        ctx.fillRect(-0.17, -0.1, 0.34, 0.2);
+        ctx.fillStyle = "#0b0e12";
+        ctx.beginPath();
+        ctx.roundRect(-0.25, -0.1, 0.5, 0.2, 0.05);
+        ctx.fill();
+        ctx.fillStyle = "#3c434a";
+        ctx.fillRect(-0.2, -0.03, 0.4, 0.06);
         ctx.restore();
       }
     }
-    ctx.fillStyle = "#ff5548";
+    shape([[1.24, 0], [1.24, 0.6], [1.46, 0.6], [1.5, 0]], "#1b222a");
+    shape([[1.42, 0], [1.42, 0.6], [1.46, 0.6], [1.5, 0]], "#b5fa64");
+    shape([[-1.1, 0], [-1.1, 0.5], [-0.88, 0.5], [-0.88, 0]], "#1b222a");
+    shape([[-0.95, 0], [-0.9, 0.2], [-0.5, 0.42], [0.1, 0.4], [0.5, 0.2], [1.4, 0.07], [1.42, 0]], "#dfe7e9");
+    shape([[-0.5, 0.3], [-0.45, 0.42], [0.1, 0.4], [0.2, 0.33]], "#2aa695");
+    shape([[0.45, 0], [0.5, 0.12], [1.4, 0.06], [1.42, 0]], "#a5e856");
+    ctx.fillStyle = "#0c1218";
     ctx.beginPath();
-    ctx.roundRect(-0.83, -0.32, 1.66, 0.64, 0.16);
+    ctx.ellipse(0, 0, 0.36, 0.2, 0, 0, 2 * Math.PI);
     ctx.fill();
-    ctx.fillStyle = "#172432";
-    ctx.fillRect(-0.37, -0.25, 0.58, 0.5);
-    ctx.fillStyle = "#7891a3";
-    ctx.fillRect(0.08, -0.23, 0.13, 0.46);
-    ctx.fillStyle = "#fff2d8";
-    for (const y of [-0.23, 0.12]) ctx.fillRect(0.69, y, 0.09, 0.11);
-    ctx.fillStyle = "#a72322";
-    ctx.fillRect(-0.79, -0.37, 0.09, 0.74);
+    ctx.fillStyle = "#ff6541";
+    ctx.beginPath();
+    ctx.arc(-0.06, 0, 0.13, 0, 2 * Math.PI);
+    ctx.fill();
     ctx.restore();
   }
 
@@ -187,7 +248,8 @@ const Renderer = (() => {
     const layer = background.getContext("2d");
     let cachedTrack, boxTrack, box, cachedView, lastVehicle, lastScan, lastCommand;
     return (track, car, camera, zoom, distances, command) => {
-      const ratio = window.devicePixelRatio;
+      // Detailed views redraw every frame. More pixels than this only slow down the control loop.
+      const ratio = camera === "cockpit" || camera === "follow" ? Math.min(1.5, window.devicePixelRatio) : window.devicePixelRatio;
       const width = canvas.clientWidth, height = canvas.clientHeight;
       if (!width || !height) return;
       if (camera === "cockpit") {
@@ -197,7 +259,7 @@ const Renderer = (() => {
           canvas.width = Math.round(width * ratio);
           canvas.height = Math.round(height * ratio);
         }
-        Cockpit.draw(ctx, track, car, command, zoom);
+        Cockpit.draw(ctx, track, car, command, zoom, ratio);
         cachedView = view;
         cachedTrack = track;
         lastCommand = command;
@@ -243,7 +305,8 @@ const Renderer = (() => {
         layer.clearRect(0, 0, pixelWidth, pixelHeight);
         const factor = scale * ratio;
         layer.setTransform(factor, 0, 0, factor, width * ratio / 2 - x * factor, height * ratio / 2 - y * factor);
-        grid(layer, factor);
+        if (compact) grid(layer, factor);
+        else terrain(layer, track, x - width / 2 / scale, y - height / 2 / scale, width / scale, height / scale);
         road(layer, track, scale, compact);
         cachedView = view;
         cachedTrack = track;
@@ -270,5 +333,5 @@ const Renderer = (() => {
       vehicle(ctx, car, scale, compact);
     };
   }
-  return { create };
+  return { create, grid, road, terrain };
 })();

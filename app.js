@@ -9,6 +9,7 @@ let difficulty = "medium";
 let paused = false, camera = "cockpit", zoom = 1;
 let accumulator = 0;
 let ticks = 0, sequence = 0, distances;
+let lapTimes = [];
 
 function sample() {
   distances = Lidar.scan(track.cones, car, byId("noise").checked);
@@ -22,6 +23,8 @@ function reset() {
   car = Physics.spawn(track);
   ticks = 0;
   accumulator = 0;
+  lapTimes = [];
+  showLaps();
   sample();
   updateDisplay();
 }
@@ -29,12 +32,28 @@ function reset() {
 function generate(seed) {
   currentSeed = seed;
   byId("seed").value = seed;
-  track = Track.generate(seed, difficulty);
+  useTrack(Track.generate(seed, difficulty), "Rastgele");
+}
+
+function useTrack(next, source) {
+  track = next;
+  byId("source").textContent = source;
   byId("length").textContent = Math.round(track.length) + " m";
   byId("width").textContent = track.width.toLocaleString("tr-TR") + " m";
   byId("cones").textContent = track.cones.length;
   setCamera(camera);
   reset();
+}
+
+function drawTrack() {
+  const resume = !paused;
+  if (resume) pause();
+  byId("pause").disabled = byId("reset").disabled = true;
+  Editor.open(result => {
+    byId("pause").disabled = byId("reset").disabled = false;
+    if (result) useTrack(result, "Çizim");
+    if (resume) pause();
+  });
 }
 
 function randomTrack() {
@@ -67,8 +86,22 @@ function formatTime(seconds) {
   return String(minutes).padStart(2, "0") + ":" + rest + "." + String(ticks % 100).padStart(2, "0");
 }
 
+function showLaps() {
+  const best = Math.min(...lapTimes);
+  byId("lapList").replaceChildren(...lapTimes.map((time, i) => {
+    const row = document.createElement("li");
+    const gap = time - best;
+    row.classList.toggle("best", !gap);
+    for (const text of ["Tur " + (i + 1), formatTime(time), gap ? "+" + gap.toFixed(2) : "En iyi"]) {
+      row.append(Object.assign(document.createElement("span"), { textContent: text }));
+    }
+    return row;
+  }).slice(-6).reverse());
+}
+
 function updateDisplay() {
   byId("speed").textContent = (car.speed * 3.6).toFixed(1);
+  byId("dialValue").style.strokeDashoffset = 100 - Math.min(100, car.speed * 3.6 / 1.4);
   byId("peak").textContent = (car.peak * 3.6).toFixed(1) + " km/sa";
   byId("power").textContent = (car.power / 1000).toFixed(1) + " kW";
   for (const [id, value] of [["gas", car.throttle], ["brake", car.brake]]) {
@@ -99,6 +132,7 @@ byId("generator").onsubmit = event => {
   byId("seed").blur();
 };
 byId("shuffle").onclick = randomTrack;
+byId("openEditor").onclick = drawTrack;
 byId("pause").onclick = pause;
 byId("reset").onclick = reset;
 byId("overview").onclick = byId("fit").onclick = () => setCamera("overview");
@@ -110,7 +144,7 @@ byId("plus").onclick = () => { zoom = Math.min(4, zoom * 1.25); };
 byId("minus").onclick = () => { zoom = Math.max(0.5, zoom / 1.25); };
 
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden && !paused) pause();
+  if (document.hidden && !paused && !Editor.isOpen()) pause();
 });
 
 const stop = { throttle: 0, brake: 1, steering: 0 };
@@ -131,15 +165,20 @@ function frame(now) {
   if (!paused) {
     accumulator += elapsed;
     while (accumulator >= dt) {
+      const laps = car.laps, lapTime = car.lapTime + dt;
       Physics.step(track, car, command || stop, dt);
+      if (car.laps > laps) {
+        lapTimes.push(lapTime);
+        showLaps();
+      }
       ticks++;
       if (ticks % 6 === 0) sample();
       accumulator -= dt;
     }
     updateDisplay();
   }
-  draw(track, car, camera, zoom, distances, command);
-  if (camera === "cockpit") drawMap(track, car, "overview", 1, distances, command);
+  if (!Editor.isOpen()) draw(track, car, camera, zoom, distances, command);
+  if (camera === "cockpit" && !Editor.isOpen()) drawMap(track, car, "overview", 1, distances, command);
   requestAnimationFrame(frame);
 }
 

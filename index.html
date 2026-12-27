@@ -6,11 +6,14 @@
   <title>ESP32 Autonomous Racing HIL</title>
   <link rel="stylesheet" href="style.css">
   <script defer src="track.js"></script>
+  <script defer src="drawn.js"></script>
   <script defer src="physics.js"></script>
   <script defer src="lidar.js"></script>
   <script defer src="serial.js"></script>
+  <script defer src="scenery.js"></script>
   <script defer src="cockpit.js"></script>
   <script defer src="render.js"></script>
+  <script defer src="editor.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -28,7 +31,7 @@
   <main>
     <aside>
       <form id="generator">
-        <h2>Pist üretimi</h2>
+        <h2>Pist <span class="mode" id="source"></span></h2>
         <div class="levelLabel" id="levelLabel">Zorluk</div>
         <div class="segments" role="group" aria-labelledby="levelLabel">
           <button type="button" data-level="easy">Kolay</button>
@@ -43,6 +46,7 @@
           </button>
         </div>
         <button class="primary" type="submit"><span class="symbol">＋</span>Pist oluştur</button>
+        <button id="openEditor" class="secondary" type="button"><span class="pencil" aria-hidden="true"></span>Pisti kendin çiz</button>
         <dl>
           <div><dt>Pist uzunluğu</dt><dd id="length"></dd></div>
           <div><dt>Pist genişliği</dt><dd id="width"></dd></div>
@@ -51,7 +55,14 @@
       </form>
       <section>
         <h2>Araç telemetrisi <span class="mode">ESP32 VCU</span></h2>
-        <div class="speed"><strong id="speed">0</strong> km/sa</div>
+        <div class="gauge">
+          <svg viewBox="0 0 200 118" aria-hidden="true">
+            <defs><linearGradient id="dial"><stop offset="0" stop-color="#55e5b4"/><stop offset=".6" stop-color="#b5fa64"/><stop offset="1" stop-color="#ff9c47"/></linearGradient></defs>
+            <path d="M20 106A80 80 0 0 1 180 106" pathLength="100"/>
+            <path id="dialValue" d="M20 106A80 80 0 0 1 180 106" pathLength="100"/>
+          </svg>
+          <div class="speed"><strong id="speed">0</strong> km/sa</div>
+        </div>
         <dl class="performance">
           <div><dt>Hedef hız</dt><dd id="targetSpeed"></dd></div>
           <div><dt>Tepe hız</dt><dd id="peak"></dd></div>
@@ -68,6 +79,7 @@
           <div><dt>Tur süresi</dt><dd id="time"></dd></div>
           <div><dt>En iyi tur</dt><dd id="best"></dd></div>
         </dl>
+        <ol id="lapList" aria-label="Son turlar"></ol>
       </section>
     </aside>
     <div class="viewport" data-camera="cockpit">
@@ -95,6 +107,36 @@
         <button id="fit" title="Pisti sığdır" aria-label="Pisti sığdır"><span class="fitIcon"></span></button>
       </div>
       <div class="controls" id="targetLegend" hidden>Yeşil · LiDAR &nbsp; / &nbsp; Açık yeşil · Sürüş çizgisi &nbsp; / &nbsp; Turuncu · Hedef</div>
+    </div>
+    <div id="editor" role="dialog" aria-label="Pist çizimi" hidden>
+      <div class="sheet"><canvas id="sheet" aria-label="Çizim alanı"></canvas></div>
+      <div class="panel">
+        <h2>Pistini çiz</h2>
+        <div class="segments" role="group" aria-label="Araç">
+          <button type="button" data-tool="draw">Çiz</button>
+          <button type="button" data-tool="edit">Düzenle</button>
+          <button type="button" data-tool="start">Başlangıç</button>
+        </div>
+        <p id="hint"></p>
+        <div class="levelLabel" id="widthLabel">Yol genişliği</div>
+        <div class="segments" role="group" aria-labelledby="widthLabel">
+          <button type="button" data-width="4">4 m</button>
+          <button type="button" data-width="4.5">4,5 m</button>
+          <button type="button" data-width="5">5 m</button>
+        </div>
+        <div class="buttonRow">
+          <button type="button" id="undo">Geri al</button>
+          <button type="button" id="reverse">Yönü çevir</button>
+          <button type="button" id="clear">Temizle</button>
+        </div>
+        <dl>
+          <div><dt>Pist uzunluğu</dt><dd id="drawLength"></dd></div>
+          <div><dt>Koni sayısı</dt><dd id="drawCones"></dd></div>
+        </dl>
+        <p id="drawState" role="status"></p>
+        <button type="button" class="primary" id="drive">Bu pistte sür</button>
+        <button type="button" class="secondary" id="cancelDraw">Vazgeç</button>
+      </div>
     </div>
   </main>
 </body>
