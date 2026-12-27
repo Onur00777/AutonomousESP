@@ -227,8 +227,9 @@ const Renderer = (() => {
       const x = follow ? car.x : box.x, y = follow ? car.y : box.y;
       const view = [width, height, ratio, x, y, scale].join(",");
       const vehiclePose = [car.x, car.y, car.heading, car.steering].join(",");
-      if (cachedTrack === track && cachedView === view && lastVehicle === vehiclePose) return;
+      if (cachedTrack === track && cachedView === view && lastVehicle === vehiclePose && lastCommand === command) return;
       lastVehicle = vehiclePose;
+      lastCommand = command;
       if (cachedTrack !== track || cachedView !== view) {
         const pixelWidth = Math.round(width * ratio), pixelHeight = Math.round(height * ratio);
         if (background.width !== pixelWidth || background.height !== pixelHeight || !cachedTrack || canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
@@ -248,6 +249,21 @@ const Renderer = (() => {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(background, 0, 0);
       ctx.setTransform(layer.getTransform());
+      if (!compact && command?.line.length) {
+        const c = Math.cos(car.heading), s = Math.sin(car.heading);
+        ctx.save();
+        ctx.strokeStyle = command.mapped ? "#b5fa64" : "#55e5b4cc";
+        ctx.lineWidth = Math.max(0.14, 2.2 / scale);
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        ctx.moveTo(car.x, car.y);
+        for (const p of command.line) {
+          ctx.lineTo(car.x + c * p.x - s * p.y, car.y + s * p.x + c * p.y);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
       vehicle(ctx, car, scale, compact);
     };
   }

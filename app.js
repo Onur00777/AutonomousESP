@@ -121,9 +121,11 @@ function frame(now) {
   lastFrame = now;
   const command = SerialLink.current();
   byId("status").textContent = paused ? "Duraklatıldı" : !command ? "VCU bekleniyor" :
-    command.target.x ? "Otonom sürüş" : "Koridor bekleniyor";
+    command.mapped ? "Harita kilitli · Tam gaz" :
+    command.target.x ? "Keşif turu · SLAM" : "Koridor bekleniyor";
   byId("status").classList.toggle("paused", !command);
-  byId("perception").textContent = command ? "ESP32 · " + command.cones + " koni · " +
+  byId("perception").textContent = command ? "ESP32 · " +
+    (command.mapped ? "Global çizgi · " : "SLAM keşif · ") + command.cones + " koni · " +
     (command.speed * 3.6).toFixed(1) + " km/sa" : "ESP32 · Komut bekleniyor";
   byId("targetSpeed").textContent = command ? (command.targetSpeed * 3.6).toFixed(1) + " km/sa" : "—";
   if (!paused) {
