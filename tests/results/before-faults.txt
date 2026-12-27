@@ -1,0 +1,170 @@
+## shift 3.2 m, 0 s after closure, tracks 1-60, 42 ms
+easy   60 runs | off 0 (lap 2+: 0) stuck 0 | contacts lap 1: 0, lap 2+: 2 (1 runs) | min gap lap 1: 0.93, lap 2+: -0.16 m
+       lap time  14.653 12.453 11.501 10.254 10.402
+       map rms m  0.516 0.532 0.172 0.157 0.136
+       map worst  1.20 1.20 1.20 1.19 1.18
+       map moved  3.125 3.152 41.928 43.528 45.806
+       phantoms   3090 699 650 549 408
+       map dropped 52, pose recovered 0, largest steering step 0.86
+medium 60 runs | off 3 (lap 2+: 3) stuck 0 | contacts lap 1: 0, lap 2+: 36 (19 runs) | min gap lap 1: 0.49, lap 2+: -0.16 m
+       lap time  16.977 15.684 12.913 11.785 11.783
+       map rms m  0.585 0.000 0.082 0.082 0.082
+       map worst  1.20 0.00 0.37 0.37 0.37
+       map moved  3.109 0.000 47.647 47.647 47.647
+       phantoms   3759 0 0 0 0
+       map dropped 60, pose recovered 0, largest steering step 0.68
+       failed: 21 off lap 3, 26 off lap 3, 38 off lap 3
+hard   60 runs | off 0 (lap 2+: 0) stuck 0 | contacts lap 1: 0, lap 2+: 37 (17 runs) | min gap lap 1: 0.43, lap 2+: -0.16 m
+       lap time  20.457 19.461 15.982 15.317 15.316
+       map rms m  0.632 0.000 0.063 0.063 0.063
+       map worst  1.20 0.00 0.42 0.42 0.42
+       map moved  3.240 0.000 31.868 31.868 31.868
+       phantoms   5251 0 0 0 0
+       map dropped 60, pose recovered 0, largest steering step 1.04
+## shift -3.2 m, 0 s after closure, tracks 1-60, 42 ms
+easy   60 runs | off 1 (lap 2+: 1) stuck 0 | contacts lap 1: 0, lap 2+: 13 (6 runs) | min gap lap 1: 0.93, lap 2+: -0.16 m
+       lap time  14.649 12.344 11.747 10.368 10.297
+       map rms m  0.515 0.539 0.169 0.165 0.159
+       map worst  1.20 1.20 1.20 1.20 1.20
+       map moved  3.160 3.196 43.339 43.827 44.528
+       phantoms   3036 750 594 594 547
+       map dropped 48, pose recovered 0, largest steering step 0.88
+       failed: 19 off lap 5
+medium 60 runs | off 5 (lap 2+: 5) stuck 0 | contacts lap 1: 0, lap 2+: 16 (12 runs) | min gap lap 1: 0.49, lap 2+: -0.16 m
+       lap time  16.917 15.408 12.986 11.757 11.757
+       map rms m  0.594 0.000 0.083 0.083 0.083
+       map worst  1.20 0.00 0.34 0.34 0.34
+       map moved  3.136 0.000 49.326 49.326 49.326
+       phantoms   3504 0 0 0 0
+       map dropped 60, pose recovered 0, largest steering step 0.81
+       failed: 20 off lap 2, 21 off lap 3, 26 off lap 3, 38 off lap 3, 51 off lap 3
+hard   60 runs | off 3 (lap 2+: 3) stuck 0 | contacts lap 1: 0, lap 2+: 29 (14 runs) | min gap lap 1: 0.43, lap 2+: -0.16 m
+       lap time  20.499 19.297 16.057 15.329 15.329
+       map rms m  0.649 0.000 0.059 0.059 0.059
+       map worst  1.20 0.00 0.33 0.33 0.33
+       map moved  3.263 0.000 36.419 36.419 36.419
+       phantoms   4921 0 0 0 0
+       map dropped 60, pose recovered 0, largest steering step 1.05
+       failed: 35 off lap 2, 41 off lap 2, 57 off lap 3
+## shift 3.2 m, 3 s after closure, tracks 1-60, 42 ms
+easy   60 runs | off 35 (lap 2+: 35) stuck 0 | contacts lap 1: 0, lap 2+: 190 (36 runs) | min gap lap 1: 0.93, lap 2+: -0.16 m
+       lap time  14.469 11.358 11.918 10.179 10.157
+       map rms m  0.097 0.531 0.240 0.213 0.210
+       map worst  0.38 1.19 1.19 1.19 1.19
+       map moved  0.217 3.139 38.212 40.531 40.984
+       phantoms   0 506 400 351 349
+       map dropped 18, pose recovered 0, largest steering step 0.95
+       failed: 4 off lap 2, 5 off lap 2, 6 off lap 2, 7 off lap 2, 10 off lap 2, 12 off lap 2, 13 off lap 2, 15 off lap 2, 16 off lap 2, 18 off lap 2, 20 off lap 2, 21 off lap 2, 22 off lap 2, 23 off lap 2, 24 off lap 2, 25 off lap 2, 28 off lap 2, 30 off lap 2, 32 off lap 2, 33 off lap 2, 34 off lap 2, 35 off lap 2, 36 off lap 2, 37 off lap 2, 39 off lap 2, 40 off lap 2, 42 off lap 2, 44 off lap 2, 45 off lap 2, 47 off lap 2, 48 off lap 2, 52 off lap 2, 53 off lap 2, 56 off lap 2, 57 off lap 2
+medium 60 runs | off 24 (lap 2+: 24) stuck 0 | contacts lap 1: 0, lap 2+: 57 (30 runs) | min gap lap 1: 0.49, lap 2+: -0.16 m
+       lap time  17.004 15.324 13.702 11.795 11.757
+       map rms m  0.091 0.551 0.086 0.086 0.086
+       map worst  0.40 1.17 0.32 0.32 0.32
+       map moved  0.213 3.053 60.367 60.067 60.067
+       phantoms   0 63 0 0 0
+       map dropped 39, pose recovered 0, largest steering step 1.55
+       failed: 1 off lap 2, 2 off lap 2, 3 off lap 2, 5 off lap 2, 6 off lap 2, 9 off lap 2, 13 off lap 2, 15 off lap 2, 17 off lap 2, 18 off lap 2, 21 off lap 2, 25 off lap 2, 26 off lap 3, 28 off lap 2, 30 off lap 3, 33 off lap 2, 36 off lap 2, 42 off lap 2, 45 off lap 2, 47 off lap 2, 51 off lap 2, 52 off lap 2, 56 off lap 2, 57 off lap 2
+hard   60 runs | off 20 (lap 2+: 20) stuck 0 | contacts lap 1: 0, lap 2+: 28 (19 runs) | min gap lap 1: 0.43, lap 2+: -0.16 m
+       lap time  20.468 18.997 16.490 15.323 15.323
+       map rms m  0.062 0.000 0.059 0.059 0.059
+       map worst  0.52 0.00 0.30 0.30 0.30
+       map moved  0.133 0.000 55.984 55.984 55.984
+       phantoms   0 0 0 0 0
+       map dropped 45, pose recovered 0, largest steering step 1.67
+       failed: 3 off lap 2, 7 off lap 2, 8 off lap 3, 12 off lap 2, 17 off lap 2, 19 off lap 2, 22 off lap 2, 24 off lap 2, 28 off lap 3, 33 off lap 2, 34 off lap 2, 35 off lap 3, 37 off lap 2, 42 off lap 2, 45 off lap 2, 46 off lap 2, 50 off lap 2, 51 off lap 2, 58 off lap 3, 59 off lap 2
+## shift -3.2 m, 3 s after closure, tracks 1-60, 42 ms
+easy   60 runs | off 32 (lap 2+: 32) stuck 0 | contacts lap 1: 0, lap 2+: 78 (35 runs) | min gap lap 1: 0.93, lap 2+: -0.16 m
+       lap time  14.394 11.238 11.624 10.299 10.286
+       map rms m  0.098 0.536 0.292 0.270 0.254
+       map worst  0.38 1.20 1.20 1.20 1.20
+       map moved  0.220 3.192 32.439 34.896 36.537
+       phantoms   0 705 603 551 504
+       map dropped 18, pose recovered 0, largest steering step 1.19
+       failed: 5 off lap 2, 10 off lap 2, 12 off lap 2, 13 off lap 2, 15 off lap 2, 16 off lap 2, 17 off lap 2, 18 off lap 2, 20 off lap 2, 21 off lap 2, 22 off lap 2, 23 off lap 2, 24 off lap 2, 25 off lap 2, 28 off lap 2, 30 off lap 2, 32 off lap 2, 33 off lap 2, 34 off lap 2, 36 off lap 2, 37 off lap 2, 39 off lap 2, 40 off lap 2, 42 off lap 2, 44 off lap 2, 45 off lap 2, 47 off lap 2, 48 off lap 2, 52 off lap 2, 53 off lap 2, 56 off lap 2, 57 off lap 2
+medium 60 runs | off 29 (lap 2+: 29) stuck 0 | contacts lap 1: 0, lap 2+: 65 (33 runs) | min gap lap 1: 0.49, lap 2+: -0.16 m
+       lap time  16.931 15.004 13.456 11.714 11.713
+       map rms m  0.095 0.000 0.080 0.080 0.080
+       map worst  0.40 0.00 0.42 0.42 0.42
+       map moved  0.221 0.000 60.224 60.224 60.224
+       phantoms   0 0 0 0 0
+       map dropped 34, pose recovered 0, largest steering step 0.98
+       failed: 1 off lap 2, 3 off lap 2, 5 off lap 2, 6 off lap 2, 9 off lap 2, 15 off lap 2, 17 off lap 2, 18 off lap 2, 21 off lap 2, 25 off lap 2, 26 off lap 3, 28 off lap 2, 33 off lap 2, 34 off lap 2, 35 off lap 2, 36 off lap 2, 37 off lap 2, 38 off lap 3, 42 off lap 2, 43 off lap 2, 45 off lap 2, 47 off lap 2, 48 off lap 2, 51 off lap 2, 52 off lap 2, 53 off lap 2, 55 off lap 3, 56 off lap 2, 57 off lap 2
+hard   60 runs | off 27 (lap 2+: 27) stuck 0 | contacts lap 1: 0, lap 2+: 79 (35 runs) | min gap lap 1: 0.43, lap 2+: -0.16 m
+       lap time  20.533 18.956 16.527 15.381 15.381
+       map rms m  0.063 0.000 0.062 0.062 0.062
+       map worst  0.52 0.00 0.36 0.36 0.36
+       map moved  0.136 0.000 57.202 57.202 57.202
+       phantoms   0 0 0 0 0
+       map dropped 38, pose recovered 0, largest steering step 0.95
+       failed: 3 off lap 2, 5 off lap 2, 6 off lap 2, 7 off lap 2, 12 off lap 2, 15 off lap 2, 17 off lap 2, 19 off lap 2, 22 off lap 2, 24 off lap 2, 28 off lap 2, 33 off lap 2, 34 off lap 2, 35 off lap 3, 40 off lap 2, 41 off lap 3, 42 off lap 2, 43 off lap 2, 45 off lap 2, 46 off lap 2, 47 off lap 3, 50 off lap 2, 51 off lap 2, 55 off lap 2, 56 off lap 2, 58 off lap 3, 59 off lap 2
+## shift 3.2 m, 5 s after closure, tracks 1-60, 42 ms
+easy   60 runs | off 1 (lap 2+: 1) stuck 0 | contacts lap 1: 0, lap 2+: 1 (1 runs) | min gap lap 1: 0.93, lap 2+: -0.16 m
+       lap time  14.675 11.550 12.429 10.429 10.268
+       map rms m  0.089 0.523 0.167 0.142 0.140
+       map worst  0.38 1.20 1.19 1.19 1.19
+       map moved  0.198 3.145 45.053 47.792 48.048
+       phantoms   0 808 597 458 457
+       map dropped 51, pose recovered 0, largest steering step 0.59
+       failed: 2 off lap 3
+medium 60 runs | off 4 (lap 2+: 4) stuck 0 | contacts lap 1: 0, lap 2+: 33 (16 runs) | min gap lap 1: 0.49, lap 2+: -0.16 m
+       lap time  17.085 14.108 14.710 11.870 11.839
+       map rms m  0.093 0.576 0.089 0.088 0.088
+       map worst  0.46 1.20 0.40 0.40 0.40
+       map moved  0.214 3.034 64.369 63.461 63.461
+       phantoms   0 133 0 0 0
+       map dropped 58, pose recovered 0, largest steering step 0.81
+       failed: 3 off lap 2, 17 off lap 2, 24 off lap 2, 25 off lap 2
+hard   60 runs | off 14 (lap 2+: 14) stuck 0 | contacts lap 1: 0, lap 2+: 49 (13 runs) | min gap lap 1: 0.43, lap 2+: -0.16 m
+       lap time  20.429 18.389 17.062 15.307 15.307
+       map rms m  0.062 0.000 0.069 0.069 0.069
+       map worst  0.52 0.00 0.34 0.34 0.34
+       map moved  0.134 0.000 61.742 61.742 61.742
+       phantoms   0 0 0 0 0
+       map dropped 47, pose recovered 0, largest steering step 2.00
+       failed: 6 off lap 2, 9 off lap 2, 10 off lap 2, 11 off lap 2, 13 off lap 2, 32 off lap 2, 38 off lap 2, 40 off lap 2, 43 off lap 2, 47 off lap 2, 48 off lap 2, 52 off lap 2, 54 off lap 2, 55 off lap 2
+## shift -3.2 m, 5 s after closure, tracks 1-60, 42 ms
+easy   60 runs | off 3 (lap 2+: 3) stuck 0 | contacts lap 1: 0, lap 2+: 12 (7 runs) | min gap lap 1: 0.93, lap 2+: -0.16 m
+       lap time  14.663 11.242 12.491 10.590 10.356
+       map rms m  0.088 0.527 0.209 0.165 0.162
+       map worst  0.38 1.20 1.20 1.19 1.20
+       map moved  0.198 3.185 40.501 46.024 46.052
+       phantoms   0 1231 693 552 551
+       map dropped 48, pose recovered 0, largest steering step 1.21
+       failed: 5 off lap 2, 7 off lap 2, 45 off lap 2
+medium 60 runs | off 10 (lap 2+: 10) stuck 0 | contacts lap 1: 0, lap 2+: 35 (20 runs) | min gap lap 1: 0.49, lap 2+: -0.16 m
+       lap time  16.943 13.737 14.681 11.793 11.717
+       map rms m  0.094 0.568 0.086 0.087 0.087
+       map worst  0.46 1.19 0.34 0.34 0.34
+       map moved  0.218 3.071 63.681 63.025 63.025
+       phantoms   0 194 0 0 0
+       map dropped 58, pose recovered 0, largest steering step 1.56
+       failed: 3 off lap 3, 17 off lap 2, 23 off lap 2, 24 off lap 2, 28 off lap 2, 32 off lap 3, 33 off lap 2, 45 off lap 3, 50 off lap 2, 54 off lap 2
+hard   60 runs | off 19 (lap 2+: 19) stuck 0 | contacts lap 1: 0, lap 2+: 61 (28 runs) | min gap lap 1: 0.43, lap 2+: -0.16 m
+       lap time  20.402 18.280 17.029 15.336 15.304
+       map rms m  0.058 0.000 0.057 0.056 0.056
+       map worst  0.34 0.00 0.40 0.40 0.40
+       map moved  0.126 0.000 62.696 62.583 62.583
+       phantoms   0 0 0 0 0
+       map dropped 45, pose recovered 0, largest steering step 0.93
+       failed: 2 off lap 2, 3 off lap 3, 5 off lap 2, 6 off lap 2, 9 off lap 2, 10 off lap 2, 11 off lap 2, 13 off lap 2, 21 off lap 2, 32 off lap 2, 38 off lap 2, 40 off lap 2, 41 off lap 2, 43 off lap 2, 47 off lap 2, 48 off lap 2, 52 off lap 2, 54 off lap 2, 55 off lap 2
+## ghosts 5%, tracks 1-100, 42 ms
+easy   100 runs | off 0 (lap 2+: 0) stuck 0 | contacts lap 1: 0, lap 2+: 0 (0 runs) | min gap lap 1: 0.91, lap 2+: 0.33 m
+       lap time  14.580 10.311 10.051 10.050
+       map rms m  0.108 0.108 0.108 0.108
+       map worst  1.19 1.19 1.19 1.19
+       map moved  0.200 0.200 0.200 0.200
+       phantoms   687 687 687 687
+       map dropped 0, pose recovered 0, largest steering step 0.07
+medium 100 runs | off 0 (lap 2+: 0) stuck 0 | contacts lap 1: 0, lap 2+: 0 (0 runs) | min gap lap 1: 0.27, lap 2+: 0.25 m
+       lap time  17.021 11.979 11.721 11.723
+       map rms m  0.115 0.115 0.115 0.115
+       map worst  1.19 1.19 1.19 1.19
+       map moved  0.224 0.224 0.224 0.224
+       phantoms   759 759 759 759
+       map dropped 0, pose recovered 0, largest steering step 0.06
+hard   100 runs | off 0 (lap 2+: 0) stuck 0 | contacts lap 1: 1, lap 2+: 0 (1 runs) | min gap lap 1: -0.16, lap 2+: 0.08 m
+       lap time  20.691 15.562 15.379 15.378
+       map rms m  0.098 0.098 0.098 0.098
+       map worst  1.20 1.20 1.20 1.20
+       map moved  0.139 0.139 0.139 0.139
+       phantoms   916 916 916 916
+       map dropped 0, pose recovered 0, largest steering step 0.08

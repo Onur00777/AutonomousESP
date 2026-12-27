@@ -44,6 +44,9 @@ function exchange(distances, time = 0) {
 
 // Physics steps (1/120 s) between a scan and its command taking effect: planning, USB and browser frames.
 const delay = Number(process.argv[5] || 0);
+// Optional CSV with every lap time, compared with the batch simulator by match.cjs.
+const csv = process.argv[6];
+const rows = [];
 
 async function runTrack(difficulty, seed, targetLaps) {
   const track = Track.generate(seed * 7777, difficulty);
@@ -91,6 +94,7 @@ async function run() {
     for (let seed = 1; seed <= count; seed++) {
       const stats = await runTrack(difficulty, seed, targetLaps);
       totalLength += stats.length;
+      stats.lapTimes.forEach((time, l) => rows.push([difficulty, seed, l + 1, time.toFixed(4)].join()));
       peak = Math.max(peak, stats.peak);
       for (let l = 0; l < targetLaps; l++) totals[l] += stats.lapTimes[l];
     }
@@ -103,7 +107,7 @@ async function run() {
   }
 }
 
-run().catch(error => {
+run().then(() => { if (csv) fs.writeFileSync(csv, rows.join("\n")); }).catch(error => {
   console.error(error);
   process.exitCode = 1;
 }).finally(() => vcu.stdin.end());
