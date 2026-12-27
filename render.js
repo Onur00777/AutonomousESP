@@ -36,11 +36,15 @@ const Renderer = (() => {
     ctx.stroke();
   }
 
-  function road(ctx, track, scale) {
+  function road(ctx, track, scale, compact) {
     ctx.lineJoin = "round";
     stroke(ctx, track.center, "#080d13", track.width + 1.2);
     stroke(ctx, track.center, "#202c38", track.width + 0.75);
     stroke(ctx, track.center, "#303b47", track.width);
+    if (compact) {
+      stroke(ctx, track.center, "#a4b5bf", 1.6 / scale);
+      return;
+    }
     for (const edge of [track.left, track.right]) {
       stroke(ctx, edge, "#bac6cf", Math.max(0.09, 1.15 / scale));
     }
@@ -71,10 +75,26 @@ const Renderer = (() => {
     }
   }
 
-  function vehicle(ctx, car, scale) {
+  function vehicle(ctx, car, scale, compact = false) {
     ctx.save();
     ctx.translate(car.x, car.y);
     ctx.rotate(car.heading);
+    if (compact) {
+      ctx.scale(1 / scale, 1 / scale);
+      ctx.fillStyle = "#b5fa64";
+      ctx.strokeStyle = "#121820";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(8, 0);
+      ctx.lineTo(-6, -5);
+      ctx.lineTo(-3, 0);
+      ctx.lineTo(-6, 5);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
     // Maintain a legible marker in the overview. Close views use metre dimensions.
     const size = Math.max(1, 23 / scale);
     ctx.scale(size, size);
@@ -84,7 +104,7 @@ const Renderer = (() => {
     ctx.lineTo(1.08, -0.21);
     ctx.lineTo(1.08, 0.21);
     ctx.fill();
-    for (const x of [-0.53, 0.53]) {
+    for (const x of [-0.825, 0.825]) {
       for (const y of [-0.36, 0.36]) {
         ctx.save();
         ctx.translate(x, y);
@@ -109,7 +129,7 @@ const Renderer = (() => {
     ctx.restore();
   }
 
-  function sensorView(ctx, distances, scale, ratio) {
+  function sensorView(ctx, distances, scale, ratio, command) {
     ctx.resetTransform();
     ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
     ctx.translate(ctx.canvas.width / 2, ctx.canvas.height / 2);
@@ -141,6 +161,22 @@ const Renderer = (() => {
       ctx.arc(ray.x * distance, ray.y * distance, 2.4, 0, 2 * Math.PI);
       ctx.fill();
     }
+    if (command?.line.length) {
+      ctx.strokeStyle = "#b5fa64";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      for (const point of command.line) ctx.lineTo(point.x * scale, point.y * scale);
+      ctx.stroke();
+    }
+    if (command?.target.x) {
+      const x = command.target.x * scale, y = command.target.y * scale;
+      ctx.strokeStyle = "#ff9c47";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x, y, 7, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     ctx.scale(scale, scale);
     vehicle(ctx, { x: 0, y: 0, heading: 0, steering: 0 }, scale);
   }
@@ -149,20 +185,34 @@ const Renderer = (() => {
     const ctx = canvas.getContext("2d");
     const background = document.createElement("canvas");
     const layer = background.getContext("2d");
-    let cachedTrack, box, cachedView, lastVehicle, lastScan;
-    return (track, car, camera, zoom, distances) => {
+    let cachedTrack, box, cachedView, lastVehicle, lastScan, lastCommand;
+    return (track, car, camera, zoom, distances, command) => {
       const ratio = window.devicePixelRatio;
       const width = canvas.clientWidth, height = canvas.clientHeight;
       if (!width || !height) return;
-      if (camera === "sensor") {
-        const scale = zoom * Math.min(width - 42, height - 154) / (2 * Lidar.range);
-        const view = [width, height, ratio, scale, camera].join(",");
-        if (lastScan === distances && cachedView === view) return;
+      if (camera === "cockpit") {
+        const view = [width, height, ratio, zoom, car.x, car.y, car.heading, car.steering, camera].join(",");
+        if (cachedView === view && cachedTrack === track && lastCommand === command) return;
         if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
           canvas.width = Math.round(width * ratio);
           canvas.height = Math.round(height * ratio);
         }
-        sensorView(ctx, distances, scale, ratio);
+        Cockpit.draw(ctx, track, car, command, zoom);
+        cachedView = view;
+        cachedTrack = track;
+        lastCommand = command;
+        return;
+      }
+      if (camera === "sensor") {
+        const scale = zoom * Math.min(width - 42, height - 154) / (2 * Lidar.range);
+        const view = [width, height, ratio, scale, camera].join(",");
+        if (lastScan === distances && cachedView === view && lastCommand === command) return;
+        if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
+          canvas.width = Math.round(width * ratio);
+          canvas.height = Math.round(height * ratio);
+        }
+        sensorView(ctx, distances, scale, ratio, command);
+        lastCommand = command;
         lastScan = distances;
         cachedView = view;
         cachedTrack = null;
@@ -170,9 +220,10 @@ const Renderer = (() => {
       }
       const follow = camera === "follow";
       if (track !== cachedTrack) box = bounds(track.center);
+      const compact = canvas.id === "minimap";
       const scale = zoom * (follow ? Math.min(width, height) / 23 :
-        Math.min((width - 46) / (box.width + track.width + 4),
-          (height - 132) / (box.height + track.width + 4)));
+        Math.min((width - (compact ? 16 : 46)) / (box.width + track.width + 4),
+          (height - (compact ? 16 : 132)) / (box.height + track.width + 4)));
       const x = follow ? car.x : box.x, y = follow ? car.y : box.y;
       const view = [width, height, ratio, x, y, scale].join(",");
       const vehiclePose = [car.x, car.y, car.heading, car.steering].join(",");
@@ -180,7 +231,7 @@ const Renderer = (() => {
       lastVehicle = vehiclePose;
       if (cachedTrack !== track || cachedView !== view) {
         const pixelWidth = Math.round(width * ratio), pixelHeight = Math.round(height * ratio);
-        if (background.width !== pixelWidth || background.height !== pixelHeight || !cachedTrack) {
+        if (background.width !== pixelWidth || background.height !== pixelHeight || !cachedTrack || canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
           canvas.width = background.width = pixelWidth;
           canvas.height = background.height = pixelHeight;
         }
@@ -189,7 +240,7 @@ const Renderer = (() => {
         const factor = scale * ratio;
         layer.setTransform(factor, 0, 0, factor, width * ratio / 2 - x * factor, height * ratio / 2 - y * factor);
         grid(layer, factor);
-        road(layer, track, scale);
+        road(layer, track, scale, compact);
         cachedView = view;
         cachedTrack = track;
       }
@@ -197,7 +248,7 @@ const Renderer = (() => {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(background, 0, 0);
       ctx.setTransform(layer.getTransform());
-      vehicle(ctx, car, scale);
+      vehicle(ctx, car, scale, compact);
     };
   }
   return { create };

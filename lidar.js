@@ -72,5 +72,27 @@ const Lidar = (() => {
     return bytes;
   }
 
-  return { scan, packet, rays, range };
+  function decodeCommand(bytes) {
+    if (bytes.length !== 56 || bytes[0] !== 86 || bytes[1] !== 67 || bytes[2] !== 85 || bytes[3] !== 50) return null;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+    if (crc32(bytes.subarray(0, 52)) !== view.getUint32(52, true)) return null;
+    const steering = view.getInt16(8, true) / 1000;
+    const throttle = view.getUint16(10, true) / 1000;
+    const brake = view.getUint16(12, true) / 1000;
+    if (Math.abs(steering) > 1 || throttle > 1 || brake > 1) return null;
+    const line = [];
+    for (let i = 24; i < 52; i += 4) {
+      const x = view.getInt16(i, true) / 1000, y = view.getInt16(i + 2, true) / 1000;
+      if (!x && !y) break;
+      line.push({ x, y });
+    }
+    return {
+      sequence: view.getUint32(4, true), steering, throttle, brake,
+      target: { x: view.getInt16(14, true) / 1000, y: view.getInt16(16, true) / 1000 },
+      cones: view.getUint16(18, true), line,
+      speed: view.getUint16(20, true) / 1000, targetSpeed: view.getUint16(22, true) / 1000
+    };
+  }
+
+  return { scan, packet, decodeCommand, rays, range };
 })();

@@ -1,7 +1,8 @@
-#include "LidarDecoder.h"
+#include "ControlPacket.h"
 
 LidarDecoder decoder;
 LidarScan scan;
+Driver driver;
 
 void setup() {
   Serial.setRxBufferSize(4096);
@@ -12,8 +13,9 @@ void loop() {
   while (Serial.available()) {
     const int byte = Serial.read();
     if (byte < 0 || !decoder.push(uint8_t(byte), scan)) continue;
-    // Only verified raw ranges are available here for future perception.
-    Serial.print("LDR2 OK ");
-    Serial.println(scan.sequence);
+    const Command command = driver.drive(scan);
+    uint8_t packet[commandSize];
+    encodeCommand(packet, scan.sequence, command);
+    Serial.write(packet, sizeof(packet));
   }
 }

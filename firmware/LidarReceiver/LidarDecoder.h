@@ -3,6 +3,17 @@
 #include <stdint.h>
 #include <string.h>
 
+inline uint32_t crc32(const uint8_t* bytes, size_t size) {
+  uint32_t crc = 0xffffffff;
+  for (size_t i = 0; i < size; ++i) {
+    crc ^= bytes[i];
+    for (int bit = 0; bit < 8; ++bit) {
+      crc = (crc >> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+    }
+  }
+  return ~crc;
+}
+
 struct LidarScan {
   uint32_t sequence;
   uint32_t milliseconds;
@@ -19,7 +30,7 @@ class LidarDecoder {
       return false;
     }
     if (used < sizeof(buffer)) return false;
-    if (crc32() != read32(732)) {
+    if (crc32(buffer, 732) != read32(732)) {
       resync();
       return false;
     }
@@ -43,17 +54,6 @@ class LidarDecoder {
       value |= uint32_t(buffer[pos + i]) << (8 * i);
     }
     return value;
-  }
-
-  uint32_t crc32() const {
-    uint32_t crc = 0xffffffff;
-    for (size_t i = 0; i < 732; ++i) {
-      crc ^= buffer[i];
-      for (int bit = 0; bit < 8; ++bit) {
-        crc = (crc >> 1) ^ (crc & 1 ? 0xedb88320 : 0);
-      }
-    }
-    return ~crc;
   }
 
   // A lost byte can leave the next header inside the rejected frame.

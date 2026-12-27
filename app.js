@@ -2,11 +2,11 @@
 
 const byId = id => document.getElementById(id);
 const draw = Renderer.create(byId("world"));
-const keys = new Set();
+const drawMap = Renderer.create(byId("minimap"));
 const levels = document.querySelectorAll("[data-level]");
 let track, car, currentSeed;
 let difficulty = "medium";
-let paused = false, camera = "overview", zoom = 1;
+let paused = false, camera = "cockpit", zoom = 1;
 let accumulator = 0;
 let ticks = 0, sequence = 0, distances;
 
@@ -14,12 +14,13 @@ function sample() {
   distances = Lidar.scan(track.cones, car, byId("noise").checked);
   const hits = distances.filter(mm => mm > 0).length;
   byId("scanInfo").textContent = "LiDAR · 20 Hz · " + hits + "/360 ölçüm";
-  SerialLink.send(distances, sequence++, Math.round(ticks * 1000 / 120));
+  if (!paused) SerialLink.send(distances, sequence++ >>> 0, Math.round(ticks * 1000 / 120));
 }
 
 function reset() {
-  keys.clear();
+  SerialLink.invalidate();
   car = Physics.spawn(track);
+  ticks = 0;
   accumulator = 0;
   sample();
   updateDisplay();
@@ -32,7 +33,7 @@ function generate(seed) {
   byId("length").textContent = Math.round(track.length) + " m";
   byId("width").textContent = track.width.toLocaleString("tr-TR") + " m";
   byId("cones").textContent = track.cones.length;
-  setCamera("overview");
+  setCamera(camera);
   reset();
 }
 
@@ -43,19 +44,20 @@ function randomTrack() {
 function setCamera(mode) {
   camera = mode;
   zoom = 1;
-  for (const id of ["overview", "follow", "sensor"]) {
+  for (const id of ["cockpit", "overview", "follow", "sensor"]) {
     byId(id).setAttribute("aria-pressed", id === camera);
   }
-  byId("legend").hidden = camera === "sensor";
+  document.querySelector(".viewport").dataset.camera = camera;
+  byId("legend").hidden = camera === "sensor" || camera === "cockpit";
+  byId("targetLegend").hidden = camera !== "sensor";
 }
 
 function pause() {
   paused = !paused;
-  keys.clear();
+  SerialLink.invalidate();
   byId("pause").classList.toggle("paused", paused);
   byId("pause").lastChild.textContent = paused ? "Devam et" : "Duraklat";
-  byId("status").classList.toggle("paused", paused);
-  byId("status").textContent = paused ? "Duraklatıldı" : "Simülasyon aktif";
+  if (!paused) sample();
 }
 
 function formatTime(seconds) {
@@ -66,7 +68,9 @@ function formatTime(seconds) {
 }
 
 function updateDisplay() {
-  byId("speed").textContent = Math.round(car.speed * 3.6);
+  byId("speed").textContent = (car.speed * 3.6).toFixed(1);
+  byId("peak").textContent = (car.peak * 3.6).toFixed(1) + " km/sa";
+  byId("power").textContent = (car.power / 1000).toFixed(1) + " kW";
   for (const [id, value] of [["gas", car.throttle], ["brake", car.brake]]) {
     const percent = Math.round(value * 100) + "%";
     byId(id).style.width = percent;
@@ -98,57 +102,42 @@ byId("shuffle").onclick = randomTrack;
 byId("pause").onclick = pause;
 byId("reset").onclick = reset;
 byId("overview").onclick = byId("fit").onclick = () => setCamera("overview");
+byId("cockpit").onclick = () => setCamera("cockpit");
 byId("follow").onclick = () => setCamera("follow");
 byId("sensor").onclick = () => setCamera("sensor");
 byId("noise").onchange = sample;
 byId("plus").onclick = () => { zoom = Math.min(4, zoom * 1.25); };
 byId("minus").onclick = () => { zoom = Math.max(0.5, zoom / 1.25); };
 
-const drivingKeys = ["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
-window.addEventListener("keydown", event => {
-  if (event.target === byId("seed") || event.ctrlKey || event.altKey || event.metaKey) return;
-  if (drivingKeys.includes(event.code)) {
-    event.preventDefault();
-    keys.add(event.code);
-  } else if (event.code === "Space" || event.code === "KeyR") {
-    event.preventDefault();
-    if (!event.repeat) {
-      if (event.code === "Space") pause();
-      else reset();
-    }
-  }
-});
-window.addEventListener("keyup", event => keys.delete(event.code));
-window.addEventListener("blur", () => {
-  keys.clear();
-  if (!paused && car.speed > 0) pause();
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && !paused) pause();
 });
 
-function pressed(key, arrow) {
-  return Number(keys.has(key) || keys.has(arrow));
-}
-
+const stop = { throttle: 0, brake: 1, steering: 0 };
 const dt = 1 / 120;
 let lastFrame = performance.now();
 function frame(now) {
   const elapsed = Math.min(0.1, (now - lastFrame) / 1000);
   lastFrame = now;
+  const command = SerialLink.current();
+  byId("status").textContent = paused ? "Duraklatıldı" : !command ? "VCU bekleniyor" :
+    command.target.x ? "Otonom sürüş" : "Koridor bekleniyor";
+  byId("status").classList.toggle("paused", !command);
+  byId("perception").textContent = command ? "ESP32 · " + command.cones + " koni · " +
+    (command.speed * 3.6).toFixed(1) + " km/sa" : "ESP32 · Komut bekleniyor";
+  byId("targetSpeed").textContent = command ? (command.targetSpeed * 3.6).toFixed(1) + " km/sa" : "—";
   if (!paused) {
     accumulator += elapsed;
-    const input = {
-      throttle: pressed("KeyW", "ArrowUp"),
-      brake: pressed("KeyS", "ArrowDown"),
-      steering: pressed("KeyD", "ArrowRight") - pressed("KeyA", "ArrowLeft")
-    };
     while (accumulator >= dt) {
-      Physics.step(track, car, input, dt);
+      Physics.step(track, car, command || stop, dt);
       ticks++;
       if (ticks % 6 === 0) sample();
       accumulator -= dt;
     }
     updateDisplay();
   }
-  draw(track, car, camera, zoom, distances);
+  draw(track, car, camera, zoom, distances, command);
+  if (camera === "cockpit") drawMap(track, car, "overview", 1, distances, command);
   requestAnimationFrame(frame);
 }
 

@@ -3,25 +3,26 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ESP32 Autonomous Racing HIL · V2</title>
+  <title>ESP32 Autonomous Racing HIL</title>
   <link rel="stylesheet" href="style.css">
   <script defer src="track.js"></script>
   <script defer src="physics.js"></script>
   <script defer src="lidar.js"></script>
   <script defer src="serial.js"></script>
+  <script defer src="cockpit.js"></script>
   <script defer src="render.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
   <header>
     <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>
-      <h1>ESP32 <span>Autonomous Racing HIL</span></h1><small>V2</small>
+      <h1>ESP32 <span>Autonomous Racing HIL</span></h1>
     </div>
     <div class="actions">
       <button id="connect">ESP32 bağla</button>
-      <span id="status" role="status">Simülasyon aktif</span>
-      <button id="pause" title="Duraklat / devam et (Boşluk)"><span class="pauseIcon"></span>Duraklat</button>
-      <button id="reset" title="Aracı başlangıca al (R)"><span class="symbol">↺</span>Sıfırla</button>
+      <span id="status" role="status">VCU bekleniyor</span>
+      <button id="pause" title="Duraklat / devam et"><span class="pauseIcon"></span>Duraklat</button>
+      <button id="reset" title="Aracı başlangıca al"><span class="symbol">↺</span>Sıfırla</button>
     </div>
   </header>
   <main>
@@ -49,8 +50,13 @@
         </dl>
       </form>
       <section>
-        <h2>Araç telemetrisi <span class="mode">MANUEL</span></h2>
+        <h2>Araç telemetrisi <span class="mode">ESP32 VCU</span></h2>
         <div class="speed"><strong id="speed">0</strong> km/sa</div>
+        <dl class="performance">
+          <div><dt>Hedef hız</dt><dd id="targetSpeed"></dd></div>
+          <div><dt>Tepe hız</dt><dd id="peak"></dd></div>
+          <div><dt>Motor gücü</dt><dd id="power"></dd></div>
+        </dl>
         <div class="meter">Gaz <span id="gasValue"></span></div>
         <div class="bar"><i id="gas"></i></div>
         <div class="meter">Fren <span id="brakeValue"></span></div>
@@ -64,11 +70,13 @@
         </dl>
       </section>
     </aside>
-    <div class="viewport">
+    <div class="viewport" data-camera="cockpit">
       <canvas id="world" aria-label="Pist ve araç görünümü"></canvas>
+      <canvas id="minimap" aria-label="Pist haritası"></canvas>
       <div class="toolbar">
         <div class="segments" role="group" aria-label="Kamera">
-          <button id="overview" aria-pressed="true">Genel</button>
+          <button id="cockpit" aria-pressed="true">Kokpit</button>
+          <button id="overview" aria-pressed="false">Genel</button>
           <button id="follow" aria-pressed="false">Araç takibi</button>
           <button id="sensor" aria-pressed="false">LiDAR</button>
         </div>
@@ -77,6 +85,7 @@
       </div>
       <div class="sensorInfo">
         <span id="scanInfo"></span>
+        <span id="perception"></span>
         <span id="serialStatus" role="status">USB bağlı değil</span>
       </div>
       <div id="warning" hidden>Pist dışı</div>
@@ -85,11 +94,7 @@
         <button id="minus" aria-label="Uzaklaştır">−</button>
         <button id="fit" title="Pisti sığdır" aria-label="Pisti sığdır"><span class="fitIcon"></span></button>
       </div>
-      <div class="controls">
-        <span><kbd>W</kbd> Gaz</span><span><kbd>S</kbd> Fren</span>
-        <span><kbd>A</kbd><kbd>D</kbd> Direksiyon</span>
-        <span><kbd>Space</kbd> Duraklat</span><span><kbd>R</kbd> Sıfırla</span>
-      </div>
+      <div class="controls" id="targetLegend" hidden>Yeşil · LiDAR &nbsp; / &nbsp; Açık yeşil · Sürüş çizgisi &nbsp; / &nbsp; Turuncu · Hedef</div>
     </div>
   </main>
 </body>

@@ -1,8 +1,12 @@
 "use strict";
 
 const Physics = (() => {
-  const wheelbase = 1.06;
-  const maxSteering = 0.48;
+  const vehicle = {
+    mass: 300, power: 80000, efficiency: 0.92, launchForce: 3300,
+    dragArea: 1.1, liftArea: 2.4, rolling: 0.015, grip: 1.45,
+    wheelbase: 1.65, maxSteering: 0.57
+  };
+  const { wheelbase, maxSteering } = vehicle;
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
   function spawn(track) {
@@ -10,7 +14,7 @@ const Physics = (() => {
     return {
       x: start.x, y: start.y, heading: start.heading, speed: 0, steering: 0,
       throttle: 0, brake: 0, offTrack: false, elapsed: 0, lapTime: 0,
-      laps: 0, best: null, nextGate: 1
+      laps: 0, best: null, nextGate: 1, peak: 0, power: 0, distance: 0
     };
   }
 
@@ -46,16 +50,28 @@ const Physics = (() => {
   function step(track, car, input, dt) {
     car.throttle = clamp(input.throttle, 0, 1);
     car.brake = clamp(input.brake, 0, 1);
-    const target = clamp(input.steering, -1, 1) * maxSteering / (1 + car.speed * 0.19);
-    car.steering += clamp(target - car.steering, -dt * 1.65, dt * 1.65);
-    const drag = 0.45 + 0.023 * car.speed ** 2 + (car.offTrack ? 4 : 0);
-    const acceleration = car.throttle * 5.2 - car.brake * 9 - drag;
-    car.speed = clamp(car.speed + acceleration * dt, 0, 15);
+    const target = clamp(input.steering, -1, 1) * maxSteering;
+    car.steering += clamp(target - car.steering, -dt * 3.5, dt * 3.5);
+    const v = car.speed;
+    const pressure = 0.5 * 1.225 * v * v;
+    const load = vehicle.mass * 9.81 + pressure * vehicle.liftArea;
+    const drag = pressure * vehicle.dragArea + vehicle.rolling * load;
+    const grip = vehicle.grip * load;
+    const limit = grip / (vehicle.mass * Math.max(v * v, 0.01));
+    const curvature = clamp(Math.tan(car.steering) / wheelbase, -limit, limit);
+    const lateral = vehicle.mass * v * v * curvature;
+    const available = Math.sqrt(Math.max(0, grip * grip - lateral * lateral));
+    const motor = Math.min(vehicle.launchForce, vehicle.power * vehicle.efficiency / Math.max(v, 0.1));
+    const force = clamp(car.throttle * motor - car.brake * grip, -available, available);
+    car.power = Math.max(0, force * v / vehicle.efficiency);
+    car.speed = Math.max(0, v + dt * ((force - drag) / vehicle.mass - (car.offTrack ? 4 : 0)));
+    car.peak = Math.max(car.peak, car.speed);
     if (!car.speed && !car.elapsed) return;
     car.elapsed += dt;
     car.lapTime += dt;
     const previousX = car.x, previousY = car.y;
-    const delta = car.speed * Math.tan(car.steering) / wheelbase * dt;
+    const delta = car.speed * curvature * dt;
+    car.distance += car.speed * dt;
     car.x += car.speed * dt * Math.cos(car.heading + delta / 2);
     car.y += car.speed * dt * Math.sin(car.heading + delta / 2);
     car.heading += delta;
@@ -63,5 +79,5 @@ const Physics = (() => {
     checkGate(track, car, previousX, previousY);
   }
 
-  return { spawn, step, maxSteering };
+  return { spawn, step, maxSteering, vehicle };
 })();
