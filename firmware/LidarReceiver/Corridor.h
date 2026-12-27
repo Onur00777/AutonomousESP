@@ -45,7 +45,7 @@ struct Corridor {
           const float turn = angleDelta(yaw, heading);
           if (fabsf(turn) > 1.42f) continue;
           const float alignment = fabsf(angleDelta(atan2f(mid.y, mid.x), heading + turn / 2));
-          if (count && alignment > 0.62f) continue;
+          if (count && alignment > 0.40f) continue;
           const float score = gap + 4 * fabsf(turn) + 3 * fabsf(spanLength - width)
                             + fabsf(side) + (count ? 5 * alignment : 0);
           if (score < best) {
@@ -65,7 +65,7 @@ struct Corridor {
       station = candidate.station;
     }
     if (count >= 2) observedWidth = width;
-    plan();
+    plan(cones, size, used);
   }
 
   Point aim(float lookahead) const {
@@ -84,39 +84,89 @@ struct Corridor {
   }
 
  private:
-  void plan() {
+  void plan(const Point* cones, int size, uint64_t used) {
     speed = 0;
     if (!count) return;
+    if (count == 1) {
+      speed = 5.5f;
+      gates[0].line = gates[0].center;
+      const Gate& gate = gates[0];
+      const Point extension = {gate.center.x + 2.6f * cosf(gate.yaw), gate.center.y + 2.6f * sinf(gate.yaw)};
+      gates[1] = {extension, extension, gate.yaw, gate.width, gate.station + 2.6f, 0, speed};
+      count = 2;
+      return;
+    }
+    float segYaw[capacity], segLen[capacity];
     for (int i = 0; i < count; ++i) {
-      const Gate& a = gates[i ? i - 1 : 0];
-      const Gate& b = gates[i + 1 < count ? i + 1 : i];
-      gates[i].bend = angleDelta(b.yaw, a.yaw) / fmaxf(2, b.station - a.station);
+      const Point prev = i ? gates[i - 1].center : Point{0, 0};
+      const Point d = difference(gates[i].center, prev);
+      segLen[i] = fmaxf(0.8f, length(d));
+      segYaw[i] = atan2f(d.y, d.x);
+    }
+    for (int i = 0; i < count; ++i) {
+      if (i + 1 < count) {
+        const float ds = 0.5f * (segLen[i] + segLen[i + 1]);
+        gates[i].bend = angleDelta(segYaw[i + 1], segYaw[i]) / fmaxf(1.5f, ds);
+      } else {
+        gates[i].bend = angleDelta(segYaw[i], segYaw[i - 1]) / fmaxf(1.5f, 0.5f * (segLen[i] + segLen[i - 1]));
+      }
     }
     for (int i = 0; i < count; ++i) {
       Gate& g = gates[i];
       const float before = gates[i ? i - 1 : 0].bend;
       const float after = gates[i + 1 < count ? i + 1 : i].bend;
-      const float margin = fmaxf(0, fminf(0.55f, g.width * 0.5f - 1.55f - 2 * fabsf(g.bend)));
-      const float offset = count >= 3 ? bound(7 * g.bend - 3.3f * (before + after), -margin, margin) : 0;
+      const float margin = fmaxf(0, fminf(0.75f, g.width * 0.5f - 1.35f - 1.6f * fabsf(g.bend)));
+      const float offset = count >= 3 ? bound(7.5f * g.bend - 3.4f * (before + after), -margin, margin) : 0;
       g.line = {g.center.x - sinf(g.yaw) * offset, g.center.y + cosf(g.yaw) * offset};
     }
-    // Work backwards from the end of the visible corridor, leaving a stopping buffer.
-    float end = fmaxf(0, gates[count - 1].station - 1.2f), v = 0;
+    // Suppress the 3.2 m cone-spacing sawtooth when the corridor is clear to the LiDAR limit,
+    // while never inventing extra straight distance if the corridor ended early (< 11 m) due to a sharp turn.
+    const Gate& last = gates[count - 1];
+    const float c = cosf(last.yaw), s = sinf(last.yaw);
+    bool blocked = false;
+    float blockDist = 5.0f;
+    for (int i = 0; i < size; ++i) {
+      if (used & (uint64_t(1) << i)) continue;
+      const Point rel = difference(cones[i], last.center);
+      const float along = rel.x * c + rel.y * s;
+      const float side = rel.y * c - rel.x * s;
+      if (along > 0.2f && along < 4.5f && fabsf(side) < last.width * 0.5f - 0.2f) {
+        blockDist = fminf(blockDist, fmaxf(0.0f, along - 0.5f));
+        blocked = true;
+      }
+    }
+    float maxBend = 0;
+    for (int i = 0; i < count; ++i) maxBend = fmaxf(maxBend, fabsf(gates[i].bend));
+    float end = last.station;
+    if (blocked) {
+      end = last.station + fminf(blockDist, 0.8f);
+    } else if (last.station >= 11.2f && maxBend < 0.04f) {
+      // Constant virtual sightline eliminates 3.2 m gate pop-in/out target speed sawtooth on straights.
+      end = 12.6f;
+    }
+    // Safe entry speed for the tightest plausible unseen corner beyond the visible horizon.
+    const float minRadius = bound(4.0f + (observedWidth - 4.0f) * 4.2f, 3.8f, 8.6f);
+    constexpr float cornerGrip = 10.4f;
+    float v = sqrtf(cornerGrip * minRadius);
     for (int i = count - 1; i >= 0; --i) {
       Gate& g = gates[i];
       const float station = fminf(g.station, end);
-      const float curveLimit = sqrtf(8.8f / fmaxf(0.001f, fabsf(g.bend)));
-      v = fminf(curveLimit, sqrtf(v * v + 2 * 6.8f * (end - station)));
+      const float effectiveBend = fmaxf(0.0f, fabsf(g.bend) - 0.012f);
+      const float latGrip = 11.6f + 0.005f * v * v;
+      const float curveLimit = effectiveBend > 1e-4f ? sqrtf(latGrip / effectiveBend) : 60.0f;
+      v = fminf(v, curveLimit);
+      // Respect the tire friction circle: reduce longitudinal braking budget when lateral grip is in use.
+      const float totalGrip = 14.2f + 0.006f * v * v;
+      const float latUsed = fminf(totalGrip * 0.92f, v * v * effectiveBend);
+      const float availBrake = 0.75f * sqrtf(fmaxf(9.0f, totalGrip * totalGrip - latUsed * latUsed));
+      v = fminf(curveLimit, sqrtf(v * v + 2.0f * availBrake * fmaxf(0.0f, end - station)));
       g.speed = v;
       end = station;
     }
-    speed = fminf(13.5f, sqrtf(v * v + 2 * 6.8f * end));
-    if (count == 1) {
-      speed = 3.5f;
-      const Gate& gate = gates[0];
-      const Point extension = {gate.center.x + 2.6f * cosf(gate.yaw), gate.center.y + 2.6f * sinf(gate.yaw)};
-      gates[1] = {extension, extension, gate.yaw, gate.width, gate.station + 2.6f, 0, speed};
-      count = 2;
-    }
+    const float b0 = fmaxf(0.0f, fabsf(gates[0].bend) - 0.012f);
+    const float totalGrip0 = 14.2f + 0.006f * v * v;
+    const float latUsed0 = fminf(totalGrip0 * 0.92f, v * v * b0);
+    const float availBrake0 = 0.75f * sqrtf(fmaxf(9.0f, totalGrip0 * totalGrip0 - latUsed0 * latUsed0));
+    speed = sqrtf(v * v + 2.0f * availBrake0 * fmaxf(0.0f, end));
   }
 };

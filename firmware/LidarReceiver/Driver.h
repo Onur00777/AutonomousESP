@@ -18,7 +18,10 @@ class Driver {
     // +x forward, +y right. No vehicle pose or speed is supplied by the simulator.
     const int hits = cluster(scan);
     const int count = estimateMotion(scan.milliseconds, hits);
-    if (!scan.milliseconds) corridor.observedWidth = 4.5f;
+    if (!scan.milliseconds) {
+      corridor.observedWidth = 4.5f;
+      filteredLimit = 0;
+    }
     corridor.build(cones, count);
     Command result = {};
     result.cones = hits;
@@ -27,13 +30,22 @@ class Driver {
     for (int i = 0; i < corridor.count; ++i) result.line[i] = corridor.gates[i].line;
     if (corridor.count) {
       const float bend = fabsf(corridor.gates[0].bend);
-      const float lookahead = bound((3.4f + 0.25f * vehicle.speed) / (1 + 4 * bend), 2.8f, 7);
+      const float lookahead = bound((3.2f + 0.28f * vehicle.speed) / (1 + 4.2f * bend), 2.6f, 9.5f);
       result.target = corridor.aim(lookahead);
       const Point goal = result.target;
       const float curvature = 2 * goal.y / fmaxf(1, goal.x * goal.x + goal.y * goal.y);
       const float steer = atanf(Vehicle::wheelbase * curvature);
-      const float limit = fminf(corridor.speed, sqrtf(10.5f / fmaxf(0.001f, fabsf(curvature))));
-      chooseControl(result, steer, limit, count);
+      const float effCurv = fmaxf(0.0f, fabsf(curvature) - 0.012f);
+      const float latGrip = 12.6f + 0.0055f * vehicle.speed * vehicle.speed;
+      const float curveCap = effCurv > 1e-4f ? sqrtf(latGrip / effCurv) : 60.0f;
+      const float rawLimit = fminf(corridor.speed, curveCap);
+      if (filteredLimit <= 0.1f || rawLimit <= filteredLimit) {
+        filteredLimit = rawLimit;
+      } else {
+        // Bound upward recovery rate so 1-frame far-gate dropouts never cause gas-brake pumping.
+        filteredLimit = fminf(rawLimit, fmaxf(vehicle.speed + 1.8f, filteredLimit + 0.55f));
+      }
+      chooseControl(result, steer, filteredLimit, bend, count);
     }
     last = result;
     return result;
@@ -44,6 +56,7 @@ class Driver {
   uint8_t age[64] = {};
   int previousCount = 0;
   uint32_t previousTime = 0;
+  float filteredLimit = 0;
   Vehicle vehicle;
   Command last = {};
   Corridor corridor;
@@ -126,31 +139,122 @@ class Driver {
       best = fminf(best, dx * dx + dy * dy);
       start = end;
     }
+    if (corridor.count) {
+      const Corridor::Gate& last = corridor.gates[corridor.count - 1];
+      const Point v = difference(p, last.line);
+      const float c = cosf(last.yaw), s = sinf(last.yaw);
+      const float along = fmaxf(0.0f, v.x * c + v.y * s);
+      const float dx = v.x - along * c, dy = v.y - along * s;
+      best = fminf(best, dx * dx + dy * dy);
+    }
     return best;
   }
 
-  void chooseControl(Command& result, float steer, float limit, int count) const {
+  Point aimFromPose(Point pos, float yaw, float lookahead) const {
+    Point start = {};
+    int bestSeg = 0;
+    float bestDist2 = 1e9f, bestProj = 0;
+    for (int i = 0; i < corridor.count; ++i) {
+      const Point end = corridor.gates[i].line;
+      const Point d = difference(end, start), v = difference(pos, start);
+      const float len2 = fmaxf(0.01f, d.x * d.x + d.y * d.y);
+      const float t = bound((d.x * v.x + d.y * v.y) / len2, 0, 1);
+      const float dx = v.x - d.x * t, dy = v.y - d.y * t;
+      const float d2 = dx * dx + dy * dy;
+      if (d2 < bestDist2) {
+        bestDist2 = d2;
+        bestSeg = i;
+        bestProj = t;
+      }
+      start = end;
+    }
+    Point prev = bestSeg ? corridor.gates[bestSeg - 1].line : Point{0, 0};
+    Point cur = {prev.x + (corridor.gates[bestSeg].line.x - prev.x) * bestProj,
+                 prev.y + (corridor.gates[bestSeg].line.y - prev.y) * bestProj};
+    float rem = lookahead;
+    for (int i = bestSeg; i < corridor.count; ++i) {
+      const Point end = corridor.gates[i].line;
+      const Point delta = difference(end, cur);
+      const float dist = length(delta);
+      if (dist >= rem && dist > 1e-3f) {
+        cur = {cur.x + delta.x * rem / dist, cur.y + delta.y * rem / dist};
+        rem = 0;
+        break;
+      }
+      cur = end;
+      rem -= dist;
+    }
+    if (rem > 0 && corridor.count) {
+      const Corridor::Gate& last = corridor.gates[corridor.count - 1];
+      cur = {cur.x + rem * cosf(last.yaw), cur.y + rem * sinf(last.yaw)};
+    }
+    const Point rel = difference(cur, pos);
+    const float c = cosf(yaw), s = sinf(yaw);
+    return {c * rel.x + s * rel.y, c * rel.y - s * rel.x};
+  }
+
+  static void longitudinalControl(float target, float speed, float& throttle, float& brake) {
+    const float pressure = 0.6125f * speed * speed;
+    const float load = Vehicle::mass * 9.81f + pressure * 2.4f;
+    const float resist = 1.1f * pressure + 0.015f * load;
+    const float motor = fminf(3300.0f, 80000.0f * Vehicle::efficiency / fmaxf(speed, 0.1f));
+    const float hold = resist / motor;
+    const float error = target - speed;
+    if (error >= -0.15f) {
+      throttle = bound(hold + error * 0.9f, 0.0f, 1.0f);
+      brake = 0.0f;
+    } else if (error >= -0.85f) {
+      // Coasting deadband avoids brake pumping on minor horizon or noise fluctuations.
+      throttle = 0.0f;
+      brake = 0.0f;
+    } else {
+      throttle = 0.0f;
+      brake = bound((-error - 0.85f) * 0.65f, 0.0f, 1.0f);
+    }
+  }
+
+  static float trailBrakeSteerLimit(float speed, float brake) {
+    if (speed < 2.5f) return Vehicle::maxSteering;
+    const float pressure = 0.6125f * speed * speed;
+    const float load = Vehicle::mass * 9.81f + pressure * 2.4f;
+    const float maxLatAccel = 1.45f * load / Vehicle::mass;
+    // 91% lateral grip keeps nearly full turn rate while unlocking ~41% of tire grip for trail-braking.
+    const float latShare = brake > 0.05f ? (1.0f - 0.09f * fminf(1.0f, brake * 1.2f)) : 0.99f;
+    const float maxCurv = (latShare * maxLatAccel) / (speed * speed);
+    return fminf(Vehicle::maxSteering, atanf(Vehicle::wheelbase * maxCurv));
+  }
+
+  void chooseControl(Command& result, float steer, float limit, float bend, int count) const {
     const float biases[] = {0, -0.035f, 0.035f, -0.075f, 0.075f};
     float best = 1e9f;
-    // Receding horizon: evaluate steering and speed candidates, apply just the first command.
+    // Receding horizon: evaluate steering and speed candidates along the corridor.
     for (float bias : biases) {
-      const float angle = bound(steer + bias, -Vehicle::maxSteering, Vehicle::maxSteering);
       for (int option = 0; option < 3; ++option) {
-        const float target = fmaxf(2, limit - option * 1.4f);
+        const float target = fmaxf(2.5f, limit - option * 1.5f);
         Vehicle predicted = vehicle;
         predicted.position = {};
         predicted.yaw = 0;
-        float cost = 12 * bias * bias + 0.7f * option;
-        float firstThrottle = 0, firstBrake = 0;
+        float cost = 12 * bias * bias + 1.1f * option;
+        float firstThrottle = 0, firstBrake = 0, firstAngle = 0;
         for (int step = 0; step < 7; ++step) {
-          const float demand = (target - predicted.speed) * 0.48f + 0.025f;
-          const float throttle = bound(demand, 0, 1);
-          const float brake = bound(-demand, 0, 1);
+          float throttle = 0, brake = 0;
+          longitudinalControl(target, predicted.speed, throttle, brake);
+          float rawAngle = steer + bias;
+          if (step > 0) {
+            const float la = bound((3.2f + 0.28f * predicted.speed) / (1 + 4.2f * bend), 2.6f, 9.5f);
+            const Point goal = aimFromPose(predicted.position, predicted.yaw, la);
+            const float curv = 2 * goal.y / fmaxf(1.0f, goal.x * goal.x + goal.y * goal.y);
+            const float decay = step < 3 ? 0.7f : 0.3f;
+            rawAngle = atanf(Vehicle::wheelbase * curv) + bias * decay;
+          }
+          const float maxSteer = trailBrakeSteerLimit(predicted.speed, brake);
+          const float stepAngle = bound(rawAngle, -maxSteer, maxSteer);
           if (!step) {
+            firstAngle = stepAngle;
             firstThrottle = throttle;
             firstBrake = brake;
           }
-          predicted.advance(angle, throttle, brake, 0.1f);
+          predicted.advance(stepAngle, throttle, brake, 0.1f);
           cost += 3 * trackingError(predicted.position);
           const float c = cosf(predicted.yaw), s = sinf(predicted.yaw);
           for (int i = 0; i < count; ++i) {
@@ -163,7 +267,7 @@ class Driver {
         }
         if (cost < best) {
           best = cost;
-          result.steering = lroundf(1000 * angle / Vehicle::maxSteering);
+          result.steering = lroundf(1000 * firstAngle / Vehicle::maxSteering);
           result.throttle = lroundf(1000 * firstThrottle);
           result.brake = lroundf(1000 * firstBrake);
           result.targetSpeed = target;

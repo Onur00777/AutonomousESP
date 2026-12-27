@@ -6,16 +6,20 @@ constexpr int commandSize = 56;
 
 inline void encodeCommand(uint8_t (&bytes)[commandSize], uint32_t sequence, const Command& command) {
   memcpy(bytes, "VCU2", 4);
-  const int16_t fields[] = {
-    command.steering, int16_t(command.throttle), int16_t(command.brake),
-    int16_t(lroundf(command.target.x * 1000)), int16_t(lroundf(command.target.y * 1000)),
-    int16_t(command.cones), int16_t(lroundf(command.speed * 1000)),
-    int16_t(lroundf(command.targetSpeed * 1000))
+  const auto clampU16 = [](float v) -> uint16_t {
+    const long rounded = lroundf(v);
+    return uint16_t(rounded < 0 ? 0 : (rounded > 65535 ? 65535 : rounded));
+  };
+  const uint16_t fields[] = {
+    uint16_t(command.steering), command.throttle, command.brake,
+    uint16_t(int16_t(lroundf(command.target.x * 1000))), uint16_t(int16_t(lroundf(command.target.y * 1000))),
+    command.cones, clampU16(command.speed * 1000),
+    clampU16(command.targetSpeed * 1000)
   };
   for (int i = 0; i < 4; ++i) bytes[4 + i] = sequence >> (8 * i);
   for (int i = 0; i < 8; ++i) {
-    bytes[8 + 2 * i] = uint16_t(fields[i]);
-    bytes[9 + 2 * i] = uint16_t(fields[i]) >> 8;
+    bytes[8 + 2 * i] = fields[i];
+    bytes[9 + 2 * i] = fields[i] >> 8;
   }
   for (int i = 0; i < Corridor::capacity; ++i) {
     const int16_t x = lroundf(command.line[i].x * 1000);
