@@ -50,13 +50,13 @@ esp32:esp32:esp32s3:FlashSize=8M,PSRAM=opi,PartitionScheme=default_8MB,CDCOnBoot
 
 ## ESP32 sürüş algoritması
 
-[Driver.h](firmware/LidarReceiver/Driver.h) ardışık ölçümleri kümeler ve koni merkezlerini tahmin eder. Önceki komutları [araç modelinde](firmware/LidarReceiver/Vehicle.h) uygular, ardından iki taramadaki ortak konileri eşleştirerek hız tahminini düzeltir. Geçici olarak görünmeyen konileri en fazla 15 tarama boyunca yerel koordinatlarda tutar.
+[Driver.h](firmware/LidarReceiver/Driver.h) ardışık ölçümleri kümeler ve koni merkezlerini tahmin eder. [Odometry.h](firmware/LidarReceiver/Odometry.h) önceki komutları [araç modelinde](firmware/LidarReceiver/Vehicle.h) ileri sarar, iki iterasyonlu ağırlıklı 2D Procrustes ICP tarama eşleştirmesiyle hız ve 2B poz tahminini düzeltir, ayrıca sol/sağ sınır etiketlerini taramalar arasında korur.
 
-[Corridor.h](firmware/LidarReceiver/Corridor.h) koni çiftlerini genişlik, yön ve süreklilik üzerinden sıralar. Viraj eğriliğine göre çizgiyi içeri veya dışarı kaydırır. Görünür yolun sonundan geriye doğru fren mesafesini hesaplayarak hız sınırını belirler.
+[Corridor.h](firmware/LidarReceiver/Corridor.h) ilk turda (keşif turu) koni çiftlerini sol/sağ tutarlılığı, genişlik ve yön sürekliliği üzerinden sıralar. Sürtünme çemberi ve downforce bütçesiyle güvenli viraj giriş hızlarını geriye doğru hesaplar.
 
-Kontrolcü Pure Pursuit ile ilk direksiyon açısını hesaplar. Ardından 15 direksiyon ve hız kombinasyonunu 0,7 saniye ileriye simüle eder. Çizgi sapması, konilere yaklaşma ve komut değişimini değerlendirip en düşük maliyetli seçeneğin ilk komutunu uygular. Uygun koridor bulamazsa frenler.
+[TrackMap.h](firmware/LidarReceiver/TrackMap.h) keşif turu boyunca konileri mesafe ağırlıklı global haritada biriktirir ve başlangıç bölgesine dönüldüğünde **loop closure** algılayarak biriken poz sapmasını pist boyunca düzeltir. Kapanan harita üzerinden koni duvarlarına güvenli mesafe bırakacak şekilde **minimum eğrilikli global yarış çizgisini** optimize eder; elektrik motoru güç eğrisi, aerodinamik sürüklenme, downforce ve lastik sürtünme çemberini kullanarak kapalı çevrim ileri-geri hız profilini çıkarır. İkinci turdan itibaren araç 15 m LiDAR ufkuna bağımlı kalmadan 23 m ileriye bakan global yarış çizgisini tam gaz takip eder.
 
-Algoritma her taramadan yerel bir koridor çıkarır. Kalıcı haritalama ve turlar arası öğrenme sonraki aşamalardır. Mevcut model, iki kenarı konilerle belirlenmiş pistler için tasarlandı.
+Kontrolcü Pure Pursuit, tork eğrisi ters ileri beslemesi, trail-braking tutunma paylaşımı ve 0,7 saniye ileriye dönük kapalı çevrim maliyet değerlendirmesiyle 15 direksiyon/hız adayından en uygununu seçer. Uygun koridor bulamazsa frenler.
 
 ## LDR2 paket biçimi
 
@@ -83,7 +83,7 @@ ESP32, geçerli her tarama için 56 baytlık bir yanıt gönderir. Sayısal alan
 | 8–9 | int16 | Direksiyon, −1000 sol ile +1000 sağ arası |
 | 10–13 | uint16[2] | Gaz ve fren, ayrı ayrı 0–1000 |
 | 14–17 | int16[2] | Hedefin ileri ve sağ yönlerdeki uzaklığı, mm |
-| 18–19 | uint16 | Algılanan küme sayısı |
+| 18–19 | uint16 | Alt 15 bit algılanan küme sayısı, üst bit (`0x8000`) global SLAM harita kilidi |
 | 20–23 | uint16[2] | Tahmini hız ve hedef hız, mm/s |
 | 24–51 | int16[7][2] | Sürüş çizgisi, ileri ve sağ yönlerde mm. Kullanılmayan noktalar (0, 0). |
 | 52–55 | uint32 | İlk 52 baytın CRC-32/ISO-HDLC değeri |
