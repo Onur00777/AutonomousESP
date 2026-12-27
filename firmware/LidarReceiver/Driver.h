@@ -32,26 +32,30 @@ class Driver {
     corridor.build(cones, count, coneSides);
     odometry.updateSides(coneSides, count);
     trackMap.update(odometry.pose, odometry.distance, cones, coneSides, hits, corridor);
+    const bool attackMode = trackMap.loopClosed &&
+                            trackMap.extractCorridor(odometry.pose, vehicle.speed, corridor);
     Command result = {};
-    result.cones = uint16_t(hits) | (trackMap.loopClosed ? 0x8000u : 0u);
+    result.cones = uint16_t(hits) | (attackMode ? 0x8000u : 0u);
     result.speed = vehicle.speed;
     result.brake = 1000;
     for (int i = 0; i < corridor.count; ++i) result.line[i] = corridor.gates[i].line;
     if (corridor.count) {
       const float bend = fabsf(corridor.gates[0].bend);
-      const float lookahead = bound((3.2f + 0.28f * vehicle.speed) / (1 + 4.2f * bend), 2.6f, 9.5f);
+      const float maxLa = attackMode ? 14.5f : 9.5f;
+      const float laScale = attackMode ? 0.34f : 0.28f;
+      const float lookahead = bound((3.0f + laScale * vehicle.speed) / (1 + 4.0f * bend), 2.5f, maxLa);
       result.target = corridor.aim(lookahead);
       const Point goal = result.target;
       const float curvature = 2 * goal.y / fmaxf(1, goal.x * goal.x + goal.y * goal.y);
       const float steer = atanf(Vehicle::wheelbase * curvature);
       const float effCurv = fmaxf(0.0f, fabsf(curvature) - 0.012f);
-      const float latGrip = 12.6f + 0.0055f * vehicle.speed * vehicle.speed;
+      const float latGrip = (attackMode ? 13.0f : 12.6f) + 0.0058f * vehicle.speed * vehicle.speed;
       const float curveCap = effCurv > 1e-4f ? sqrtf(latGrip / effCurv) : 60.0f;
       const float rawLimit = fminf(corridor.speed, curveCap);
-      if (filteredLimit <= 0.1f || rawLimit <= filteredLimit) {
+      if (attackMode || filteredLimit <= 0.1f || rawLimit <= filteredLimit) {
         filteredLimit = rawLimit;
       } else {
-        // Bound upward recovery rate so 1-frame far-gate dropouts never cause gas-brake pumping.
+        // Bound upward recovery rate on Lap 1 so 1-frame far-gate dropouts never cause gas-brake pumping.
         filteredLimit = fminf(rawLimit, fmaxf(vehicle.speed + 1.8f, filteredLimit + 0.55f));
       }
       float accelFF = 0.0f;
@@ -59,9 +63,9 @@ class Driver {
         const float v0 = corridor.gates[0].speed;
         const float v1 = corridor.gates[1].speed;
         const float ds = fmaxf(1.5f, corridor.gates[1].station - corridor.gates[0].station);
-        if (v1 > v0) accelFF = bound((v1 * v1 - v0 * v0) / (2.0f * ds), 0.0f, 6.0f);
+        if (v1 > v0) accelFF = bound((v1 * v1 - v0 * v0) / (2.0f * ds), 0.0f, 9.0f);
       }
-      chooseControl(result, steer, filteredLimit, bend, accelFF, count);
+      chooseControl(result, steer, filteredLimit, bend, accelFF, count, attackMode);
     }
     last = result;
     return result;
@@ -174,8 +178,12 @@ class Driver {
     return fminf(Vehicle::maxSteering, atanf(Vehicle::wheelbase * maxCurv));
   }
 
-  void chooseControl(Command& result, float steer, float limit, float bend, float accelFF, int count) const {
+  void chooseControl(Command& result, float steer, float limit, float bend,
+                     float accelFF, int count, bool attackMode) const {
     const float biases[] = {0, -0.035f, 0.035f, -0.075f, 0.075f};
+    const float bodyHalfWidth = attackMode ? 0.86f : 1.12f;
+    const float maxLa = attackMode ? 14.5f : 9.5f;
+    const float laScale = attackMode ? 0.34f : 0.28f;
     float best = 1e9f;
     // Receding horizon: evaluate steering and speed candidates along the corridor.
     for (float bias : biases) {
@@ -191,7 +199,7 @@ class Driver {
           longitudinalControl(target, predicted.speed, option ? 0.0f : accelFF, throttle, brake);
           float rawAngle = steer + bias;
           if (step > 0) {
-            const float la = bound((3.2f + 0.28f * predicted.speed) / (1 + 4.2f * bend), 2.6f, 9.5f);
+            const float la = bound((3.0f + laScale * predicted.speed) / (1 + 4.0f * bend), 2.5f, maxLa);
             const Point goal = aimFromPose(predicted.position, predicted.yaw, la);
             const float curv = 2 * goal.y / fmaxf(1.0f, goal.x * goal.x + goal.y * goal.y);
             const float decay = step < 3 ? 0.7f : 0.3f;
@@ -211,7 +219,7 @@ class Driver {
             const Point d = difference(cones[i], predicted.position);
             const float along = c * d.x + s * d.y;
             if (along < -1.1f || along > 2.6f) continue;
-            const float clearance = fabsf(c * d.y - s * d.x) - 1.12f;
+            const float clearance = fabsf(c * d.y - s * d.x) - bodyHalfWidth;
             if (clearance < 0.4f) cost += 30 * (0.4f - clearance) * (0.4f - clearance);
           }
         }

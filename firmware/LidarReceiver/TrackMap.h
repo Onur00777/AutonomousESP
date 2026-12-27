@@ -57,6 +57,52 @@ class TrackMap {
     return {c * d.x + s * d.y, c * d.y - s * d.x};
   }
 
+  // Project vehicle onto the global racing line and populate a 23 m local lookahead corridor.
+  bool extractCorridor(const Pose2D& pose, float currentSpeed, Corridor& out) const {
+    if (!loopClosed || nodeCount < 16 || trackLength < 40.0f) return false;
+    int bestSeg = -1;
+    float bestDist2 = 1e9f, bestT = 0;
+    for (int i = 0; i < nodeCount; ++i) {
+      if (cosf(angleDelta(nodes[i].yaw, pose.yaw)) < -0.15f) continue;
+      const int next = (i + 1) % nodeCount;
+      const Point a = nodes[i].racing, b = nodes[next].racing;
+      const Point d = difference(b, a), v = difference({pose.x, pose.y}, a);
+      const float len2 = fmaxf(0.01f, d.x * d.x + d.y * d.y);
+      const float t = bound((d.x * v.x + d.y * v.y) / len2, 0.0f, 1.0f);
+      const float dx = v.x - d.x * t, dy = v.y - d.y * t;
+      const float d2 = dx * dx + dy * dy;
+      if (d2 < bestDist2) {
+        bestDist2 = d2;
+        bestSeg = i;
+        bestT = t;
+      }
+    }
+    if (bestSeg < 0 || bestDist2 > 4.2f * 4.2f) return false;
+
+    const int nextSeg = (bestSeg + 1) % nodeCount;
+    const float segLen = length(difference(nodes[nextSeg].racing, nodes[bestSeg].racing));
+    const float s0 = nodes[bestSeg].station + bestT * segLen;
+
+    static constexpr float steps[Corridor::capacity] = {2.4f, 5.2f, 8.3f, 11.6f, 15.2f, 19.0f, 23.0f};
+    out.count = Corridor::capacity;
+    for (int g = 0; g < Corridor::capacity; ++g) {
+      const TrackNode sample = sampleStation(s0 + steps[g]);
+      const Point localCenter = worldToLocal(pose, sample.center);
+      const Point localLine = worldToLocal(pose, sample.racing);
+      const float localYaw = angleDelta(sample.yaw, pose.yaw);
+      out.gates[g] = {localCenter, localLine, {}, {}, localYaw,
+                      sample.halfWidth * 2.0f, steps[g], sample.curvature, sample.speed};
+    }
+
+    const float vHere = sampleStation(s0).speed;
+    const float preview = bound(0.14f * currentSpeed, 0.9f, 4.6f);
+    const float vMid = sampleStation(s0 + 0.5f * preview).speed;
+    const float vBrake = fminf(vMid, sampleStation(s0 + preview).speed);
+    const float vAccel = sampleStation(s0 + 2.2f).speed;
+    out.speed = (vBrake < vHere - 0.12f) ? vBrake : fmaxf(vHere, vAccel);
+    return true;
+  }
+
   // Refine vehicle global pose against mapped cone landmarks and propagate known Left/Right sides.
   void localize(Pose2D& pose, float travelled, const Point* cones, int8_t* sides, int detectedCount) const {
     if (landmarkCount < 4 || detectedCount < 4) return;
@@ -195,6 +241,32 @@ class TrackMap {
 
  private:
   float lastNodeDist = -10.0f;
+
+  TrackNode sampleStation(float s) const {
+    while (s >= trackLength) s -= trackLength;
+    while (s < 0.0f) s += trackLength;
+    int lo = 0, hi = nodeCount - 1;
+    while (lo < hi) {
+      const int mid = (lo + hi + 1) >> 1;
+      if (nodes[mid].station <= s) lo = mid;
+      else hi = mid - 1;
+    }
+    const int next = (lo + 1) % nodeCount;
+    const float segStart = nodes[lo].station;
+    const float segEnd = (next == 0) ? trackLength : nodes[next].station;
+    const float t = bound((s - segStart) / fmaxf(0.05f, segEnd - segStart), 0.0f, 1.0f);
+    const TrackNode& a = nodes[lo];
+    const TrackNode& b = nodes[next];
+    TrackNode out = {};
+    out.center = {a.center.x + t * (b.center.x - a.center.x), a.center.y + t * (b.center.y - a.center.y)};
+    out.racing = {a.racing.x + t * (b.racing.x - a.racing.x), a.racing.y + t * (b.racing.y - a.racing.y)};
+    out.yaw = angleDelta(a.yaw + t * angleDelta(b.yaw, a.yaw), 0.0f);
+    out.halfWidth = a.halfWidth + t * (b.halfWidth - a.halfWidth);
+    out.curvature = a.curvature + t * (b.curvature - a.curvature);
+    out.speed = a.speed + t * (b.speed - a.speed);
+    out.station = s;
+    return out;
+  }
 
   void reinforceSide(Point world, float travelled, int16_t delta) {
     float nearest = 0.75f;
@@ -346,6 +418,8 @@ class TrackMap {
     }
 
     finalizeCenterline();
+    computeRacingLine();
+    computeSpeedProfile();
     pose = testPose;
     loopClosed = true;
     return true;
@@ -401,6 +475,161 @@ class TrackMap {
       nodes[i].station = trackLength;
       const Point next = nodes[(i + 1) % nodeCount].center;
       trackLength += length(difference(next, nodes[i].center));
+    }
+    resampleUniform();
+  }
+
+  // Resample closed centerline at uniform spacing (~1.8 m) and smooth minor Lap-1 jitter.
+  void resampleUniform() {
+    if (nodeCount < 16 || trackLength < 40.0f) return;
+    int targetCount = int(lroundf(trackLength / 1.85f));
+    if (targetCount < 32) targetCount = 32;
+    if (targetCount > maxNodes) targetCount = maxNodes;
+
+    TrackNode uniform[maxNodes] = {};
+    int seg = 0;
+    for (int k = 0; k < targetCount; ++k) {
+      const float s = (trackLength * k) / targetCount;
+      while (seg + 1 < nodeCount && nodes[seg + 1].station <= s) ++seg;
+      const int next = (seg + 1) % nodeCount;
+      const float segStart = nodes[seg].station;
+      const float segEnd = (next == 0) ? trackLength : nodes[next].station;
+      const float t = bound((s - segStart) / fmaxf(0.05f, segEnd - segStart), 0.0f, 1.0f);
+      uniform[k].center = {
+        nodes[seg].center.x + t * (nodes[next].center.x - nodes[seg].center.x),
+        nodes[seg].center.y + t * (nodes[next].center.y - nodes[seg].center.y)
+      };
+      uniform[k].halfWidth = nodes[seg].halfWidth + t * (nodes[next].halfWidth - nodes[seg].halfWidth);
+    }
+
+    // Two gentle Laplacian passes remove discrete cone quantization ripple on the centerline.
+    for (int pass = 0; pass < 2; ++pass) {
+      Point smoothed[maxNodes];
+      for (int i = 0; i < targetCount; ++i) {
+        const Point prev = uniform[(i + targetCount - 1) % targetCount].center;
+        const Point curr = uniform[i].center;
+        const Point next = uniform[(i + 1) % targetCount].center;
+        smoothed[i] = {0.2f * prev.x + 0.6f * curr.x + 0.2f * next.x,
+                       0.2f * prev.y + 0.6f * curr.y + 0.2f * next.y};
+      }
+      for (int i = 0; i < targetCount; ++i) uniform[i].center = smoothed[i];
+    }
+
+    nodeCount = targetCount;
+    trackLength = 0;
+    for (int i = 0; i < nodeCount; ++i) {
+      nodes[i] = uniform[i];
+      const Point prev = uniform[(i + nodeCount - 1) % nodeCount].center;
+      const Point next = uniform[(i + 1) % nodeCount].center;
+      nodes[i].yaw = atan2f(next.y - prev.y, next.x - prev.x);
+      nodes[i].racing = nodes[i].center;
+      nodes[i].station = trackLength;
+      trackLength += length(difference(uniform[(i + 1) % nodeCount].center, uniform[i].center));
+    }
+  }
+
+  // Iterative minimum-curvature racing line optimization within safe cone clearance bounds.
+  void computeRacingLine() {
+    if (nodeCount < 16) return;
+    float offset[maxNodes] = {};
+    float maxOff[maxNodes] = {};
+    Point normal[maxNodes] = {};
+    for (int i = 0; i < nodeCount; ++i) {
+      normal[i] = {-sinf(nodes[i].yaw), cosf(nodes[i].yaw)};
+      // Keep >= 1.25 m clearance to cone walls so high-speed tracking stays well inside track limits.
+      maxOff[i] = bound(nodes[i].halfWidth - 1.25f, 0.20f, 1.15f);
+      nodes[i].racing = nodes[i].center;
+    }
+
+    for (int iter = 0; iter < 85; ++iter) {
+      for (int i = 0; i < nodeCount; ++i) {
+        const Point pPrev1 = nodes[(i + nodeCount - 1) % nodeCount].racing;
+        const Point pNext1 = nodes[(i + 1) % nodeCount].racing;
+        const Point pPrev2 = nodes[(i + nodeCount - 2) % nodeCount].racing;
+        const Point pNext2 = nodes[(i + 2) % nodeCount].racing;
+        const Point target = {
+          0.38f * (pPrev1.x + pNext1.x) + 0.12f * (pPrev2.x + pNext2.x),
+          0.38f * (pPrev1.y + pNext1.y) + 0.12f * (pPrev2.y + pNext2.y)
+        };
+        const Point diff = difference(target, nodes[i].center);
+        const float desired = diff.x * normal[i].x + diff.y * normal[i].y;
+        offset[i] = bound(0.45f * offset[i] + 0.55f * desired, -maxOff[i], maxOff[i]);
+        nodes[i].racing = {nodes[i].center.x + normal[i].x * offset[i],
+                           nodes[i].center.y + normal[i].y * offset[i]};
+      }
+    }
+
+    // Recompute stations, tangents, and signed Menger curvatures along the optimized racing line.
+    trackLength = 0;
+    for (int i = 0; i < nodeCount; ++i) {
+      nodes[i].station = trackLength;
+      const Point a = nodes[(i + nodeCount - 1) % nodeCount].racing;
+      const Point b = nodes[i].racing;
+      const Point c = nodes[(i + 1) % nodeCount].racing;
+      trackLength += length(difference(c, b));
+      nodes[i].yaw = atan2f(c.y - a.y, c.x - a.x);
+
+      const Point ab = difference(b, a), bc = difference(c, b), ac = difference(c, a);
+      const float denom = fmaxf(0.1f, length(ab) * length(bc) * length(ac));
+      nodes[i].curvature = 2.0f * (ab.x * bc.y - ab.y * bc.x) / denom;
+    }
+  }
+
+  // Closed-loop forward-backward velocity profile using EV power curve, aero drag/downforce, and friction circle.
+  void computeSpeedProfile() {
+    if (nodeCount < 16) return;
+    constexpr float topSpeed = 40.0f;      // 144 km/h safety ceiling
+    constexpr float baseLatGrip = 12.2f;   // ~86% of static 1.45g lateral grip
+    constexpr float aeroLatFactor = 0.0058f;
+
+    for (int i = 0; i < nodeCount; ++i) {
+      const float kPrev = fabsf(nodes[(i + nodeCount - 1) % nodeCount].curvature);
+      const float kCurr = fabsf(nodes[i].curvature);
+      const float kNext = fabsf(nodes[(i + 1) % nodeCount].curvature);
+      const float effK = fmaxf(0.0f, fmaxf(kCurr, 0.88f * fmaxf(kPrev, kNext)) - 0.004f);
+      if (effK <= aeroLatFactor + 1e-4f) {
+        nodes[i].speed = topSpeed;
+      } else {
+        nodes[i].speed = fminf(topSpeed, sqrtf(baseLatGrip / (effK - aeroLatFactor)));
+      }
+    }
+
+    // Two cyclic forward passes (motor traction + aero drag + friction circle).
+    for (int pass = 0; pass < 2; ++pass) {
+      for (int i = 0; i < nodeCount; ++i) {
+        const int next = (i + 1) % nodeCount;
+        const float ds = length(difference(nodes[next].racing, nodes[i].racing));
+        const float v = nodes[i].speed;
+        const float pressure = 0.6125f * v * v;
+        const float load = Vehicle::mass * 9.81f + pressure * 2.4f;
+        const float resist = 1.1f * pressure + 0.015f * load;
+        const float grip = 0.90f * 1.45f * load;
+        const float latForce = fminf(0.94f * grip, Vehicle::mass * v * v * fabsf(nodes[i].curvature));
+        const float availForce = sqrtf(fmaxf(0.0f, grip * grip - latForce * latForce));
+        const float motorForce = fminf(3300.0f, 80000.0f * Vehicle::efficiency / fmaxf(v, 1.0f));
+        const float netAccel = fmaxf(0.0f, (fminf(motorForce, availForce) - resist) / Vehicle::mass);
+        const float vNext = sqrtf(v * v + 2.0f * netAccel * ds);
+        nodes[next].speed = fminf(nodes[next].speed, vNext);
+      }
+    }
+
+    // Two cyclic backward passes (braking + aero drag + friction circle with safety reserve).
+    for (int pass = 0; pass < 2; ++pass) {
+      for (int i = nodeCount - 1; i >= 0; --i) {
+        const int prev = (i + nodeCount - 1) % nodeCount;
+        const float ds = length(difference(nodes[i].racing, nodes[prev].racing));
+        const float v = nodes[i].speed;
+        const float pressure = 0.6125f * v * v;
+        const float load = Vehicle::mass * 9.81f + pressure * 2.4f;
+        const float resist = 1.1f * pressure + 0.015f * load;
+        const float grip = 0.78f * 1.45f * load;
+        const float maxK = fmaxf(fabsf(nodes[prev].curvature), fabsf(nodes[i].curvature));
+        const float latForce = fminf(0.92f * grip, Vehicle::mass * v * v * maxK);
+        const float brakeForce = sqrtf(fmaxf(0.0f, grip * grip - latForce * latForce)) + 0.7f * resist;
+        const float decel = brakeForce / Vehicle::mass;
+        const float vPrev = sqrtf(v * v + 2.0f * decel * ds);
+        nodes[prev].speed = fminf(nodes[prev].speed, vPrev);
+      }
     }
   }
 };
