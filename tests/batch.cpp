@@ -375,7 +375,9 @@ void misclose(Driver& driver, double metres) {
   map.computeRacingLine();
   map.computeSpeedProfile();
 #else
-  map.rebuildLine();
+  map.startDraft();
+  while (map.stage != TrackMap::ready) map.advanceDraft();
+  map.commitDraft();
   for (int i = 0; i < map.landmarkCount; ++i) map.anchor[i] = map.landmarks[i].pos;
 #endif
   driver.odometry.pose.x += dx;
@@ -446,7 +448,9 @@ Run simulate(int level, int seed, const Options& options) {
         run.maxSteerJump = std::max(run.maxSteerJump, std::fabs(command.steering * 0.001 - lastSteer));
       lastSteer = command.steering * 0.001;
       if (map.loopClosed && !wasClosed) closedAt = i;
-      if (map.loopClosed && !injected && (i - closedAt) * 0.05 >= options.shiftAfter && (options.shift != 0 || options.misclose != 0)) {
+      // A wrong closure needs the finished line, which follows a few scans after the closure.
+      const bool lineDriven = command.cones & 0x8000;
+      if (map.loopClosed && !injected && (lineDriven || options.misclose == 0) && (i - closedAt) * 0.05 >= options.shiftAfter && (options.shift != 0 || options.misclose != 0)) {
         injected = true;
         Pose2D& p = driver->odometry.pose;
         p.x += float(options.shift) * cosf(p.yaw);

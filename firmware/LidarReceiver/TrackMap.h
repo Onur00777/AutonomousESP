@@ -46,7 +46,7 @@ class TrackMap {
     trackLength = 0;
     lastNodeDist = -10.0f;
     poorScans = 0;
-    loopClosed = false;
+    loopClosed = lineReady = false;
     stage = idle;
     candidateCount = 0;
     scanCount = 0;
@@ -73,7 +73,7 @@ class TrackMap {
 
   // Project vehicle onto the global racing line and populate a 23 m local lookahead corridor.
   bool extractCorridor(const Pose2D& pose, float currentSpeed, Corridor& out) const {
-    if (!loopClosed || nodeCount < 16 || trackLength < 40.0f) return false;
+    if (!lineReady || nodeCount < 16 || trackLength < 40.0f) return false;
     int bestSeg = -1;
     float bestDist2 = 1e9f, bestT = 0;
     for (int i = 0; i < nodeCount; ++i) {
@@ -124,7 +124,7 @@ class TrackMap {
 
   // Also swaps in a refreshed line, on a straight, and fades out the difference to the old one.
   bool reference(const Pose2D& pose, float speed, Reference& out) {
-    if (!loopClosed || nodeCount < 16) return false;
+    if (!lineReady || nodeCount < 16) return false;
     float station = 0;
     bool valid = project(pose, speed, out, station);
     if (stage == ready && valid && ((fabsf(out.curvature) < 0.02f && fabsf(out.lateral) < 0.5f) || ++waited > 60)) {
@@ -286,7 +286,19 @@ class TrackMap {
   void update(Pose2D& pose, float travelled, const Point* cones, const int8_t* sides,
               int detectedCount, const Corridor& corridor) {
     if (loopClosed) {
-      if (stage != idle && stage != ready) advanceDraft();
+      if (!lineReady) {
+        // First line after closure. Building it in one scan took up to 80 ms on the board, so the
+        // car keeps driving the visible corridor for a few more scans.
+        for (int i = 0; i < 4 && stage != ready; ++i) advanceDraft();
+        if (stage == ready) {
+          commitDraft();
+          lineReady = true;
+          // The recorded path was rough. A second pass centers better, and the next one is a lap away.
+          startDraft();
+        }
+      } else if (stage != idle && stage != ready) {
+        advanceDraft();
+      }
       return;
     }
 
@@ -396,6 +408,7 @@ class TrackMap {
 
   float lastNodeDist = -10.0f;
   int poorScans = 0;
+  bool lineReady = false;  // The first line has been built after closure
 
   struct Fit {
     int matches, eligible;
@@ -487,7 +500,7 @@ class TrackMap {
       pose.x += gain * bound(fit.pose.x - pose.x, -0.65f, 0.65f);
       pose.y += gain * bound(fit.pose.y - pose.y, -0.65f, 0.65f);
     }
-    justJumped = checkShift(pose, cones, sides, count);
+    justJumped = lineReady && checkShift(pose, cones, sides, count);
     if (justJumped) return;
     const float moved = hypotf(pose.x - before.x, pose.y - before.y);
     if (fitted && doubt() < 0.1f && moved < 0.25f && fabsf(angleDelta(pose.yaw, before.yaw)) < 0.04f)
@@ -895,17 +908,11 @@ class TrackMap {
       }
     }
 
-    rebuildLine();
+    startDraft();
     for (int j = 0; j < landmarkCount; ++j) anchor[j] = landmarks[j].pos;
     pose = testPose;
     loopClosed = true;
     return true;
-  }
-
-  void rebuildLine() {
-    startDraft();
-    while (stage != ready) advanceDraft();
-    commitDraft();
   }
 
   void headDraft() {

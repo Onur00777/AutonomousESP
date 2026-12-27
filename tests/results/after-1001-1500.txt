@@ -1,119 +1,119 @@
 ## normal 25-42 ms, 1% loss, grip 1.45
-easy   500 runs | off 0 (lap 2+: 0) stuck 0 | contacts lap 1: 0, lap 2+: 0 (0 runs) | min gap lap 1: 0.69, lap 2+: 0.31 m
-       lap time  14.608 10.295 10.010 9.980 9.954 9.928 9.916 9.916
+easy   500 runs | off 0 (lap 2+: 0) stuck 0 | contacts lap 1: 0, lap 2+: 0 (0 runs) | min gap lap 1: 0.69, lap 2+: 0.32 m
+       lap time  14.611 10.397 10.008 9.980 9.954 9.928 9.916 9.916
        map rms m  0.089 0.088 0.087 0.087 0.086 0.086 0.086 0.086
        map local  0.010 0.007 0.007 0.006 0.006 0.006 0.005 0.005
-       map worst  0.45 0.43 0.42 0.42 0.42 0.41 0.41 0.41
+       map worst  0.44 0.43 0.42 0.42 0.42 0.41 0.41 0.41
        map moved  0.198 0.198 0.198 0.199 0.199 0.199 0.199 0.199
        phantoms   0 0 0 0 0 0 0 0
-       map dropped 0, pose recovered 0, largest steering step 0.08
+       map dropped 0, pose recovered 0, largest steering step 0.17
        learned grip 1.450 (least 1.45), section factor 1.037 (least 0.94)
-medium 500 runs | off 2 (lap 2+: 0) stuck 0 | contacts lap 1: 1, lap 2+: 0 (1 runs) | min gap lap 1: -0.16, lap 2+: 0.22 m
-       lap time  17.055 12.016 11.724 11.694 11.663 11.631 11.620 11.621
+medium 500 runs | off 2 (lap 2+: 0) stuck 0 | contacts lap 1: 1, lap 2+: 0 (1 runs) | min gap lap 1: -0.16, lap 2+: 0.21 m
+       lap time  17.059 12.120 11.724 11.694 11.663 11.631 11.619 11.620
        map rms m  0.091 0.090 0.090 0.089 0.089 0.089 0.088 0.088
        map local  0.009 0.007 0.006 0.006 0.006 0.005 0.005 0.005
-       map worst  0.49 0.47 0.47 0.46 0.46 0.46 0.46 0.45
+       map worst  0.49 0.47 0.47 0.46 0.46 0.46 0.45 0.45
        map moved  0.210 0.211 0.211 0.211 0.211 0.211 0.211 0.211
        phantoms   0 0 0 0 0 0 0 0
-       map dropped 0, pose recovered 0, largest steering step 0.12
+       map dropped 0, pose recovered 0, largest steering step 0.17
        learned grip 1.450 (least 1.45), section factor 1.035 (least 0.94)
        failed: 1156 off lap 1, 1402 off lap 1
-hard   500 runs | off 1 (lap 2+: 0) stuck 0 | contacts lap 1: 1, lap 2+: 0 (1 runs) | min gap lap 1: -0.05, lap 2+: 0.08 m
-       lap time  20.558 15.417 15.194 15.160 15.116 15.071 15.060 15.060
+hard   500 runs | off 1 (lap 2+: 0) stuck 0 | contacts lap 1: 1, lap 2+: 0 (1 runs) | min gap lap 1: -0.05, lap 2+: 0.09 m
+       lap time  20.562 15.498 15.192 15.158 15.113 15.069 15.059 15.058
        map rms m  0.075 0.074 0.073 0.073 0.073 0.073 0.073 0.072
        map local  0.008 0.006 0.005 0.005 0.005 0.004 0.004 0.004
-       map worst  0.59 0.58 0.57 0.57 0.56 0.56 0.55 0.55
+       map worst  0.59 0.58 0.57 0.56 0.56 0.56 0.55 0.55
        map moved  0.161 0.162 0.162 0.162 0.162 0.162 0.162 0.162
        phantoms   0 0 0 0 0 0 0 0
-       map dropped 0, pose recovered 0, largest steering step 0.15
-       learned grip 1.450 (least 1.45), section factor 1.035 (least 0.94)
+       map dropped 0, pose recovered 0, largest steering step 0.19
+       learned grip 1.450 (least 1.45), section factor 1.037 (least 0.94)
        failed: 1143 off lap 1
 ## grip 1.30
-easy   500 runs | off 8 (lap 2+: 8) stuck 0 | contacts lap 1: 3, lap 2+: 43 (21 runs) | min gap lap 1: -0.16, lap 2+: -0.16 m
-       lap time  15.312 10.877 10.560 10.517 10.486 10.472 10.471 10.473
+easy   500 runs | off 4 (lap 2+: 4) stuck 0 | contacts lap 1: 3, lap 2+: 39 (19 runs) | min gap lap 1: -0.16, lap 2+: -0.16 m
+       lap time  15.306 10.975 10.580 10.542 10.500 10.479 10.473 10.476
        map rms m  0.067 0.066 0.065 0.065 0.065 0.064 0.064 0.064
        map local  0.009 0.007 0.006 0.005 0.005 0.005 0.005 0.005
-       map worst  0.35 0.34 0.33 0.32 0.32 0.32 0.32 0.31
-       map moved  0.142 0.143 0.143 0.143 0.143 0.143 0.143 0.143
+       map worst  0.35 0.33 0.33 0.32 0.32 0.32 0.32 0.31
+       map moved  0.143 0.143 0.143 0.143 0.143 0.143 0.143 0.143
        phantoms   0 0 0 0 0 0 0 0
-       map dropped 0, pose recovered 0, largest steering step 1.05
-       learned grip 1.326 (least 1.29), section factor 1.024 (least 0.85)
-       failed: 1127 off lap 2, 1204 off lap 2, 1279 off lap 2, 1284 off lap 2, 1302 off lap 2, 1351 off lap 2, 1468 off lap 2, 1495 off lap 2
-medium 500 runs | off 10 (lap 2+: 4) stuck 0 | contacts lap 1: 124, lap 2+: 57 (95 runs) | min gap lap 1: -0.16, lap 2+: -0.16 m
-       lap time  17.922 12.640 12.317 12.256 12.224 12.200 12.199 12.204
+       map dropped 0, pose recovered 0, largest steering step 1.10
+       learned grip 1.327 (least 1.29), section factor 1.025 (least 0.85)
+       failed: 1127 off lap 2, 1284 off lap 2, 1468 off lap 2, 1495 off lap 2
+medium 500 runs | off 8 (lap 2+: 2) stuck 0 | contacts lap 1: 124, lap 2+: 40 (90 runs) | min gap lap 1: -0.16, lap 2+: -0.16 m
+       lap time  17.917 12.733 12.351 12.283 12.224 12.191 12.185 12.197
        map rms m  0.083 0.082 0.082 0.081 0.081 0.081 0.080 0.080
        map local  0.009 0.007 0.006 0.006 0.005 0.005 0.005 0.005
-       map worst  0.50 0.49 0.48 0.48 0.47 0.47 0.47 0.46
+       map worst  0.50 0.49 0.48 0.48 0.48 0.47 0.47 0.47
        map moved  0.184 0.184 0.184 0.184 0.184 0.184 0.184 0.184
        phantoms   0 0 0 0 0 0 0 0
-       map dropped 0, pose recovered 0, largest steering step 1.35
-       learned grip 1.326 (least 1.29), section factor 1.025 (least 0.85)
-       failed: 1031 off lap 6, 1035 off lap 4, 1039 off lap 1, 1073 off lap 3, 1121 off lap 1, 1126 off lap 1, 1203 off lap 1, 1253 off lap 2, 1255 off lap 1, 1397 off lap 1
-hard   500 runs | off 38 (lap 2+: 3) stuck 0 | contacts lap 1: 300, lap 2+: 21 (182 runs) | min gap lap 1: -0.16, lap 2+: -0.16 m
-       lap time  21.554 16.229 15.953 15.868 15.803 15.771 15.764 15.772
+       map dropped 0, pose recovered 0, largest steering step 0.70
+       learned grip 1.327 (least 1.27), section factor 1.026 (least 0.85)
+       failed: 1035 off lap 5, 1039 off lap 1, 1121 off lap 1, 1126 off lap 1, 1203 off lap 1, 1253 off lap 2, 1255 off lap 1, 1397 off lap 1
+hard   500 runs | off 38 (lap 2+: 3) stuck 0 | contacts lap 1: 300, lap 2+: 19 (179 runs) | min gap lap 1: -0.16, lap 2+: -0.16 m
+       lap time  21.558 16.308 16.013 15.911 15.818 15.758 15.755 15.762
        map rms m  0.072 0.072 0.071 0.071 0.071 0.070 0.070 0.070
        map local  0.008 0.006 0.005 0.005 0.005 0.004 0.004 0.004
-       map worst  0.60 0.58 0.58 0.57 0.57 0.57 0.56 0.56
+       map worst  0.60 0.58 0.58 0.57 0.57 0.56 0.56 0.56
        map moved  0.154 0.154 0.154 0.154 0.154 0.154 0.154 0.154
        phantoms   0 0 0 0 0 0 0 0
-       map dropped 0, pose recovered 0, largest steering step 1.52
-       learned grip 1.321 (least 1.27), section factor 1.027 (least 0.87)
-       failed: 1009 off lap 1, 1054 off lap 1, 1061 off lap 1, 1069 off lap 1, 1080 off lap 1, 1092 off lap 1, 1124 off lap 1, 1126 off lap 1, 1127 off lap 1, 1148 off lap 1, 1157 off lap 2, 1189 off lap 1, 1215 off lap 1, 1224 off lap 1, 1234 off lap 1, 1238 off lap 1, 1240 off lap 1, 1245 off lap 1, 1264 off lap 1, 1279 off lap 1, 1288 off lap 1, 1291 off lap 1, 1292 off lap 1, 1301 off lap 1, 1308 off lap 1, 1310 off lap 5, 1314 off lap 1, 1324 off lap 1, 1338 off lap 1, 1341 off lap 1, 1354 off lap 1, 1373 off lap 1, 1443 off lap 1, 1461 off lap 1, 1471 off lap 1, 1481 off lap 1, 1483 off lap 1, 1488 off lap 3
+       map dropped 0, pose recovered 0, largest steering step 0.92
+       learned grip 1.322 (least 1.21), section factor 1.029 (least 0.85)
+       failed: 1009 off lap 1, 1028 off lap 6, 1054 off lap 1, 1061 off lap 1, 1069 off lap 1, 1080 off lap 1, 1092 off lap 1, 1124 off lap 1, 1126 off lap 1, 1127 off lap 1, 1148 off lap 1, 1157 off lap 2, 1189 off lap 1, 1215 off lap 1, 1224 off lap 1, 1234 off lap 1, 1238 off lap 1, 1240 off lap 1, 1245 off lap 1, 1264 off lap 1, 1279 off lap 1, 1288 off lap 1, 1291 off lap 1, 1292 off lap 1, 1301 off lap 1, 1308 off lap 1, 1314 off lap 1, 1324 off lap 1, 1338 off lap 1, 1341 off lap 1, 1354 off lap 1, 1373 off lap 1, 1443 off lap 1, 1461 off lap 1, 1471 off lap 1, 1481 off lap 1, 1483 off lap 1, 1488 off lap 4
 ## grip 1.60
-easy   500 runs | off 0 (lap 2+: 0) stuck 0 | contacts lap 1: 0, lap 2+: 0 (0 runs) | min gap lap 1: 1.11, lap 2+: 0.29 m
-       lap time  14.604 10.358 10.080 10.050 10.024 9.997 9.983 9.983
+easy   500 runs | off 0 (lap 2+: 0) stuck 0 | contacts lap 1: 0, lap 2+: 0 (0 runs) | min gap lap 1: 1.11, lap 2+: 0.30 m
+       lap time  14.608 10.457 10.078 10.050 10.024 9.996 9.983 9.983
        map rms m  0.092 0.091 0.090 0.090 0.089 0.089 0.089 0.088
        map local  0.010 0.008 0.007 0.006 0.006 0.006 0.006 0.005
-       map worst  0.47 0.45 0.44 0.44 0.43 0.43 0.43 0.42
+       map worst  0.46 0.45 0.44 0.43 0.43 0.43 0.43 0.43
        map moved  0.205 0.206 0.206 0.206 0.206 0.206 0.206 0.206
        phantoms   0 0 0 0 0 0 0 0
-       map dropped 0, pose recovered 0, largest steering step 0.09
+       map dropped 0, pose recovered 0, largest steering step 0.17
        learned grip 1.450 (least 1.45), section factor 1.037 (least 0.94)
 medium 500 runs | off 2 (lap 2+: 0) stuck 0 | contacts lap 1: 1, lap 2+: 0 (1 runs) | min gap lap 1: -0.16, lap 2+: 0.22 m
-       lap time  17.023 12.108 11.827 11.796 11.764 11.730 11.718 11.718
+       lap time  17.027 12.207 11.826 11.795 11.763 11.729 11.717 11.717
        map rms m  0.093 0.092 0.091 0.091 0.091 0.090 0.090 0.090
-       map local  0.009 0.007 0.006 0.006 0.006 0.006 0.005 0.005
-       map worst  0.56 0.54 0.53 0.53 0.52 0.52 0.52 0.51
+       map local  0.009 0.007 0.006 0.006 0.006 0.005 0.005 0.005
+       map worst  0.57 0.55 0.53 0.53 0.52 0.52 0.52 0.51
        map moved  0.216 0.216 0.216 0.216 0.216 0.216 0.216 0.216
        phantoms   0 0 0 0 0 0 0 0
-       map dropped 0, pose recovered 0, largest steering step 0.11
+       map dropped 0, pose recovered 0, largest steering step 0.17
        learned grip 1.450 (least 1.45), section factor 1.035 (least 0.94)
        failed: 1048 off lap 1, 1255 off lap 1
 hard   500 runs | off 0 (lap 2+: 0) stuck 0 | contacts lap 1: 0, lap 2+: 0 (0 runs) | min gap lap 1: 0.54, lap 2+: 0.06 m
-       lap time  20.587 15.575 15.361 15.326 15.279 15.229 15.219 15.219
+       lap time  20.592 15.654 15.359 15.324 15.277 15.229 15.218 15.218
        map rms m  0.077 0.076 0.076 0.076 0.076 0.075 0.075 0.075
        map local  0.008 0.006 0.005 0.005 0.005 0.005 0.004 0.004
-       map worst  0.59 0.58 0.57 0.56 0.56 0.56 0.55 0.55
+       map worst  0.59 0.57 0.56 0.56 0.56 0.55 0.55 0.55
        map moved  0.168 0.168 0.168 0.168 0.168 0.168 0.168 0.168
        phantoms   0 0 0 0 0 0 0 0
-       map dropped 0, pose recovered 0, largest steering step 0.15
-       learned grip 1.450 (least 1.42), section factor 1.035 (least 0.94)
+       map dropped 0, pose recovered 0, largest steering step 0.27
+       learned grip 1.450 (least 1.41), section factor 1.037 (least 0.94)
 ## 0-67 ms, 5% loss
-easy   500 runs | off 0 (lap 2+: 0) stuck 0 | contacts lap 1: 0, lap 2+: 0 (0 runs) | min gap lap 1: 0.52, lap 2+: 0.28 m
-       lap time  14.677 10.333 10.047 10.015 9.986 9.959 9.943 9.941
+easy   500 runs | off 0 (lap 2+: 0) stuck 0 | contacts lap 1: 0, lap 2+: 0 (0 runs) | min gap lap 1: 0.52, lap 2+: 0.05 m
+       lap time  14.681 10.436 10.048 10.019 9.990 9.961 9.946 9.945
        map rms m  0.090 0.089 0.088 0.088 0.087 0.087 0.087 0.086
-       map local  0.010 0.008 0.007 0.006 0.006 0.006 0.006 0.005
-       map worst  0.48 0.47 0.47 0.46 0.46 0.45 0.45 0.45
+       map local  0.010 0.008 0.007 0.006 0.006 0.006 0.006 0.006
+       map worst  0.48 0.47 0.46 0.46 0.46 0.46 0.45 0.45
        map moved  0.197 0.197 0.198 0.198 0.198 0.198 0.198 0.198
        phantoms   0 0 0 0 0 0 0 0
-       map dropped 0, pose recovered 0, largest steering step 0.14
-       learned grip 1.446 (least 1.19), section factor 1.036 (least 0.90)
-medium 500 runs | off 2 (lap 2+: 0) stuck 0 | contacts lap 1: 11, lap 2+: 0 (7 runs) | min gap lap 1: -0.16, lap 2+: 0.09 m
-       lap time  17.167 12.059 11.769 11.737 11.704 11.668 11.655 11.651
+       map dropped 0, pose recovered 0, largest steering step 0.16
+       learned grip 1.445 (least 1.17), section factor 1.037 (least 0.94)
+medium 500 runs | off 2 (lap 2+: 0) stuck 0 | contacts lap 1: 11, lap 2+: 3 (9 runs) | min gap lap 1: -0.16, lap 2+: -0.04 m
+       lap time  17.170 12.170 11.773 11.741 11.707 11.675 11.658 11.654
        map rms m  0.102 0.101 0.100 0.100 0.099 0.099 0.099 0.098
        map local  0.010 0.008 0.007 0.007 0.006 0.006 0.006 0.006
-       map worst  0.70 0.69 0.68 0.67 0.66 0.66 0.66 0.65
+       map worst  0.70 0.69 0.68 0.67 0.67 0.66 0.66 0.65
        map moved  0.220 0.220 0.220 0.220 0.220 0.220 0.220 0.220
        phantoms   0 0 0 0 0 0 0 0
-       map dropped 0, pose recovered 0, largest steering step 0.18
-       learned grip 1.445 (least 1.19), section factor 1.034 (least 0.94)
+       map dropped 0, pose recovered 0, largest steering step 0.23
+       learned grip 1.445 (least 1.17), section factor 1.035 (least 0.92)
        failed: 1048 off lap 1, 1088 off lap 1
-hard   500 runs | off 0 (lap 2+: 0) stuck 0 | contacts lap 1: 16, lap 2+: 0 (12 runs) | min gap lap 1: -0.16, lap 2+: 0.03 m
-       lap time  20.725 15.514 15.290 15.246 15.201 15.156 15.140 15.138
+hard   500 runs | off 0 (lap 2+: 0) stuck 0 | contacts lap 1: 16, lap 2+: 3 (14 runs) | min gap lap 1: -0.16, lap 2+: -0.16 m
+       lap time  20.730 15.598 15.292 15.248 15.202 15.155 15.141 15.134
        map rms m  0.101 0.100 0.100 0.100 0.099 0.099 0.099 0.098
        map local  0.010 0.007 0.007 0.006 0.006 0.006 0.005 0.005
-       map worst  0.81 0.78 0.77 0.77 0.76 0.75 0.74 0.74
+       map worst  0.81 0.79 0.78 0.77 0.76 0.75 0.74 0.74
        map moved  0.206 0.206 0.206 0.206 0.206 0.206 0.206 0.206
        phantoms   0 0 0 0 0 0 0 0
-       map dropped 0, pose recovered 0, largest steering step 0.23
-       learned grip 1.442 (least 1.16), section factor 1.033 (least 0.91)
+       map dropped 0, pose recovered 0, largest steering step 0.51
+       learned grip 1.442 (least 1.14), section factor 1.035 (least 0.91)

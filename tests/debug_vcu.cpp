@@ -5,7 +5,7 @@
 #include <io.h>
 #endif
 
-// Debug harness: reply = 56-byte VCU2 + float x, y, yaw (believed pose). Dumps map once at closure.
+// Debug harness: reply = 56-byte VCU2 + float x, y, yaw (believed pose). Dumps map once the line is ready.
 int main(int argc, char** argv) {
 #ifdef _WIN32
   _setmode(_fileno(stdin), _O_BINARY);
@@ -26,7 +26,7 @@ int main(int argc, char** argv) {
     std::fwrite(pose, 4, 3, stdout);
     std::fflush(stdout);
     const TrackMap& m = driver.map();
-    if (m.loopClosed && !dumped && argc > 1) {
+    if ((packet[19] & 0x80) && !dumped && argc > 1) {
       dumped = true;
       FILE* f = std::fopen(argv[1], "w");
       std::fprintf(f, "{\"nodes\":[");
