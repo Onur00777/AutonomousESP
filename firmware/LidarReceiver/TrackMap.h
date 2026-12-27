@@ -45,6 +45,15 @@ class TrackMap {
     lastNodeDist = -10.0f;
     poorScans = 0;
     loopClosed = false;
+    stage = idle;
+    candidateCount = 0;
+    scanCount = 0;
+    lastStation = 0;
+    blend = 0;
+    misfit = shiftEvidence[0] = shiftEvidence[1] = 0;
+    lapMisfit = 0;
+    jumps = 0;
+    mapLost = false;
   }
 
   Point localToWorld(const Pose2D& pose, Point local) const {
@@ -109,8 +118,46 @@ class TrackMap {
     float lateral, heading, curvature, speed, accel;
   };
 
-  bool reference(const Pose2D& pose, float speed, Reference& out) const {
+  // Also swaps in a refreshed line, on a straight, and fades out the difference to the old one.
+  bool reference(const Pose2D& pose, float speed, Reference& out) {
     if (!loopClosed || nodeCount < 16) return false;
+    float station = 0;
+    bool valid = project(pose, speed, out, station);
+    if (stage == ready && valid && ((fabsf(out.curvature) < 0.02f && fabsf(out.lateral) < 0.5f) || ++waited > 60)) {
+      const Reference old = out;
+      commitDraft();
+      valid = project(pose, speed, out, station);
+      offset = {old.lateral - out.lateral, angleDelta(old.heading, out.heading), old.curvature - out.curvature,
+                old.speed - out.speed, old.accel - out.accel};
+      blend = valid ? 1.0f : 0.0f;
+    }
+    if (blend > 0) {
+      out.lateral += blend * offset.lateral;
+      out.heading += blend * offset.heading;
+      out.curvature += blend * offset.curvature;
+      out.speed += blend * offset.speed;
+      out.accel += blend * offset.accel;
+      blend -= 1.0f / 20;
+    }
+    if (valid) {
+      // Refresh the line once per lap, when the car passes station 0.
+      if (lastStation > 0.75f * trackLength && station < 0.25f * trackLength) {
+        lapMisfit = 0;
+        if (stage == idle) startDraft();
+      }
+      lastStation = station;
+    }
+    return valid;
+  }
+
+  // True when the scans have stopped agreeing with the map and no shifted pose explains them.
+  bool lost() const { return loopClosed && mapLost; }
+
+  // How strongly the scans suggest that the pose is one cone pitch off, 0 to 1.
+  float doubt() const { return loopClosed ? bound(fmaxf(misfit, fmaxf(shiftEvidence[0], shiftEvidence[1])), 0, 1) : 0; }
+
+ private:
+  bool project(const Pose2D& pose, float speed, Reference& out, float& station) const {
     int seg = -1;
     float best = 1e9f, along = 0;
     for (int i = 0; i < nodeCount; ++i) {
@@ -130,6 +177,7 @@ class TrackMap {
     const Point a = nodes[seg].racing, d = difference(nodes[(seg + 1) % nodeCount].racing, a);
     const float chord = fmaxf(0.1f, length(d));
     const float s = nodes[seg].station + along * chord;
+    station = s;
     const TrackNode here = sampleStation(s);
     // The line bulges away from its chord by the arc sagitta, about 0.1 m in the tightest corners.
     out.lateral = ((pose.y - a.y) * d.x - (pose.x - a.x) * d.y) / chord +
@@ -143,27 +191,27 @@ class TrackMap {
     return fabsf(out.lateral) < 1.5f && fabsf(out.heading) < 0.6f;
   }
 
-  // True when the scans have stopped agreeing with the map, for example after a wrong closure.
-  bool lost() const { return loopClosed && poorScans > 3; }
-
+ public:
   // Refine vehicle global pose against mapped cone landmarks and propagate known Left/Right sides.
   void localize(Pose2D& pose, float travelled, const Point* cones, int8_t* sides, int detectedCount) {
     if (landmarkCount < 4 || detectedCount < 4) return;
-    const int iters = loopClosed ? 2 : 1;
-    for (int iter = 0; iter < iters; ++iter) {
-      const float gate = loopClosed ? (iter == 0 ? 0.85f : 0.52f) : 0.58f;
+    if (loopClosed) {
+      localizeClosed(pose, cones, sides, detectedCount);
+      return;
+    }
+    {
+      const float gate = 0.58f;
       int matchLm[Odometry::maxCones];
       bool lmUsed[maxLandmarks] = {};
       Point sumLocal = {}, sumWorld = {};
       float weightSum = 0;
-      int matches = 0, eligible = 0;
+      int matches = 0;
 
       for (int i = 0; i < detectedCount; ++i) {
         matchLm[i] = -1;
         const Point p = cones[i];
         const float r2 = p.x * p.x + p.y * p.y;
         if (r2 > 14.2f * 14.2f) continue;
-        ++eligible;
         const Point worldPred = localToWorld(pose, p);
         float bestDist = gate;
         int best = -1;
@@ -171,7 +219,7 @@ class TrackMap {
           const Landmark& lm = landmarks[j];
           if (lmUsed[j] || lm.obs < 2) continue;
           // Before loop closure, only anchor to recently mapped landmarks so start/end drift cannot conflict.
-          if (!loopClosed && travelled - lm.firstDist > 42.0f) continue;
+          if (travelled - lm.firstDist > 42.0f) continue;
           const int8_t lmSide = lm.side();
           if (sides[i] && lmSide && sides[i] != lmSide) continue;
           const float d = length(difference(worldPred, lm.pos));
@@ -194,8 +242,7 @@ class TrackMap {
         ++matches;
       }
 
-      if (loopClosed && iter == iters - 1) poorScans = matches * 4 < eligible * 3 ? poorScans + 1 : 0;
-      if (matches < 4 || weightSum < 1e-4f) break;
+      if (matches < 4 || weightSum < 1e-4f) return;
       const Point meanLocal = {sumLocal.x / weightSum, sumLocal.y / weightSum};
       const Point meanWorld = {sumWorld.x / weightSum, sumWorld.y / weightSum};
       float dot = 0, cross = 0;
@@ -213,8 +260,7 @@ class TrackMap {
       const float cy = cosf(targetYaw), sy = sinf(targetYaw);
       const Point targetPos = {meanWorld.x - (cy * meanLocal.x - sy * meanLocal.y),
                                meanWorld.y - (sy * meanLocal.x + cy * meanLocal.y)};
-      const float gain = loopClosed ? (matches >= 6 ? 0.75f : 0.55f) : 0.45f;
-      const float maxShift = loopClosed ? 0.65f : 0.25f;
+      const float gain = 0.45f, maxShift = 0.25f;
       pose.yaw = angleDelta(pose.yaw + gain * bound(angleDelta(targetYaw, pose.yaw), -0.18f, 0.18f), 0.0f);
       pose.x += gain * bound(targetPos.x - pose.x, -maxShift, maxShift);
       pose.y += gain * bound(targetPos.y - pose.y, -maxShift, maxShift);
@@ -224,7 +270,10 @@ class TrackMap {
   // Update landmark map, record Lap-1 breadcrumbs, and detect Loop Closure on return to start.
   void update(Pose2D& pose, float travelled, const Point* cones, const int8_t* sides,
               int detectedCount, const Corridor& corridor) {
-    if (loopClosed) return;
+    if (loopClosed) {
+      if (stage != idle && stage != ready) advanceDraft();
+      return;
+    }
 
     // Check for loop closure before inserting duplicate start-zone landmarks.
     if (travelled > 120.0f && nodeCount >= 35 && hypotf(pose.x, pose.y) < 18.0f && fabsf(pose.yaw) < 1.15f) {
@@ -288,6 +337,40 @@ class TrackMap {
   }
 
  private:
+  static constexpr int maxCandidates = 16;
+  enum { idle = -1, ready = 1000 };
+
+  // Work buffers: the refreshed line is built in draft[] over several scans while nodes[] is driven.
+  TrackNode draft[maxNodes];
+  int draftCount = 0;
+  float draftLength = 0;
+  int stage = idle, cursor = 0, waited = 0;
+  float lastStation = 0;
+  Reference offset = {};
+  float blend = 0;
+
+  Point anchor[maxLandmarks];  // Landmark positions at closure: refinement may not move far from them
+  int16_t nearby[maxLandmarks];
+  int nearbyCount = 0;
+  int16_t matched[Odometry::maxCones];
+
+  // A cone the map does not know. It is added only after being seen on two separate passes.
+  struct Candidate {
+    Point pos;
+    uint16_t obs, passes;
+    uint32_t lastSeen;
+  };
+  Candidate candidates[maxCandidates];
+  int candidateCount = 0;
+  uint32_t scanCount = 0;
+
+  float misfit = 0, shiftEvidence[2] = {};
+  // Mismatch collected over one lap, and pose jumps since closure. A map that was closed wrong fits
+  // almost everywhere, but fails at its seam on every lap.
+  float lapMisfit = 0;
+  int jumps = 0;
+  bool mapLost = false;
+
   // Loop closure runs on the Arduino loop task, whose default stack is only 8 KB. Keep every
   // node-sized work buffer here: a 10 KB local array overflowed the stack and rebooted the board.
   TrackNode scratchNodes[maxNodes];
@@ -296,6 +379,279 @@ class TrackMap {
 
   float lastNodeDist = -10.0f;
   int poorScans = 0;
+
+  struct Fit {
+    int matches, eligible;
+    float rms;
+    Pose2D pose;
+  };
+
+  // Landmarks that a scan taken near this pose can contain. Every later search only visits these.
+  void collectNearby(const Pose2D& pose) {
+    nearbyCount = 0;
+    for (int j = 0; j < landmarkCount; ++j) {
+      const float dx = landmarks[j].pos.x - pose.x, dy = landmarks[j].pos.y - pose.y;
+      if (landmarks[j].obs >= 2 && dx * dx + dy * dy < 20.0f * 20.0f) nearby[nearbyCount++] = int16_t(j);
+    }
+  }
+
+  // Match the scan to the nearby landmarks and compute the pose that fits those matches best.
+  bool fitScan(const Pose2D& at, const Point* cones, const int8_t* sides, int count, float gate, Fit& fit) {
+    bool used[maxLandmarks] = {};
+    Point sumLocal = {}, sumWorld = {};
+    float weightSum = 0;
+    fit = {0, 0, 10.0f, at};
+    const float c = cosf(at.yaw), s = sinf(at.yaw);
+    for (int i = 0; i < count; ++i) {
+      matched[i] = -1;
+      const Point p = cones[i];
+      const float r2 = p.x * p.x + p.y * p.y;
+      if (r2 > 14.2f * 14.2f) continue;
+      ++fit.eligible;
+      const Point world = {at.x + c * p.x - s * p.y, at.y + s * p.x + c * p.y};
+      float nearest = gate * gate;
+      int best = -1;
+      for (int n = 0; n < nearbyCount; ++n) {
+        const int j = nearby[n];
+        if (used[j]) continue;
+        const int8_t side = landmarks[j].side();
+        if (sides[i] && side && sides[i] != side) continue;
+        const Point d = difference(world, landmarks[j].pos);
+        const float d2 = d.x * d.x + d.y * d.y;
+        if (d2 < nearest) {
+          nearest = d2;
+          best = j;
+        }
+      }
+      if (best < 0) continue;
+      used[best] = true;
+      matched[i] = int16_t(best);
+      const float w = 1.0f / (1.0f + 0.07f * r2);
+      sumLocal = {sumLocal.x + w * p.x, sumLocal.y + w * p.y};
+      sumWorld = {sumWorld.x + w * landmarks[best].pos.x, sumWorld.y + w * landmarks[best].pos.y};
+      weightSum += w;
+      ++fit.matches;
+    }
+    if (fit.matches < 4) return false;
+    const Point meanLocal = {sumLocal.x / weightSum, sumLocal.y / weightSum};
+    const Point meanWorld = {sumWorld.x / weightSum, sumWorld.y / weightSum};
+    float dot = 0, cross = 0, spread = 0;
+    for (int i = 0; i < count; ++i) {
+      if (matched[i] < 0) continue;
+      const Point p = cones[i], l = difference(p, meanLocal), q = difference(landmarks[matched[i]].pos, meanWorld);
+      const float w = 1.0f / (1.0f + 0.07f * (p.x * p.x + p.y * p.y));
+      dot += w * (l.x * q.x + l.y * q.y);
+      cross += w * (l.x * q.y - l.y * q.x);
+      spread += w * (l.x * l.x + l.y * l.y + q.x * q.x + q.y * q.y);
+    }
+    fit.pose.yaw = atan2f(cross, dot);
+    const float cy = cosf(fit.pose.yaw), sy = sinf(fit.pose.yaw);
+    fit.pose.x = meanWorld.x - (cy * meanLocal.x - sy * meanLocal.y);
+    fit.pose.y = meanWorld.y - (sy * meanLocal.x + cy * meanLocal.y);
+    fit.rms = sqrtf(fmaxf(0, spread - 2 * hypotf(dot, cross)) / weightSum);
+    return true;
+  }
+
+  void localizeClosed(Pose2D& pose, const Point* cones, int8_t* sides, int count) {
+    ++scanCount;
+    collectNearby(pose);
+    const Pose2D before = pose;
+    Fit fit;
+    bool fitted = true;
+    for (int iter = 0; iter < 2 && fitted; ++iter) {
+      fitted = fitScan(pose, cones, sides, count, iter ? 0.52f : 0.85f, fit);
+      for (int i = 0; i < count; ++i) {
+        if (matched[i] >= 0 && abs(landmarks[matched[i]].sideScore) >= 2) sides[i] = landmarks[matched[i]].side();
+      }
+      if (iter) poorScans = fit.matches * 4 < fit.eligible * 3 ? poorScans + 1 : 0;
+      if (!fitted) break;
+      const float gain = fit.matches >= 6 ? 0.75f : 0.55f;
+      pose.yaw = angleDelta(pose.yaw + gain * bound(angleDelta(fit.pose.yaw, pose.yaw), -0.18f, 0.18f), 0.0f);
+      pose.x += gain * bound(fit.pose.x - pose.x, -0.65f, 0.65f);
+      pose.y += gain * bound(fit.pose.y - pose.y, -0.65f, 0.65f);
+    }
+    if (checkShift(pose, cones, sides, count)) return;
+    const float moved = hypotf(pose.x - before.x, pose.y - before.y);
+    if (fitted && doubt() < 0.1f && moved < 0.25f && fabsf(angleDelta(pose.yaw, before.yaw)) < 0.04f)
+      refine(pose, cones, sides, count);
+  }
+
+  // Share of the scan that has no landmark where this pose puts it, with small errors counted partly.
+  float mismatch(const Pose2D& at, const Point* cones, int count) const {
+    const float c = cosf(at.yaw), s = sinf(at.yaw);
+    float sum = 0;
+    int counted = 0;
+    for (int i = 0; i < count; ++i) {
+      const Point p = cones[i];
+      if (p.x * p.x + p.y * p.y > 14.2f * 14.2f) continue;
+      const Point world = {at.x + c * p.x - s * p.y, at.y + s * p.x + c * p.y};
+      float nearest = 0.36f;
+      for (int n = 0; n < nearbyCount; ++n) {
+        const Point d = difference(world, landmarks[nearby[n]].pos);
+        nearest = fminf(nearest, d.x * d.x + d.y * d.y);
+      }
+      sum += nearest;
+      ++counted;
+    }
+    return counted >= 5 ? sum / (0.36f * counted) : -1.0f;
+  }
+
+  // Cones repeat every ~3.2 m, so a pose that is one pitch off fits on straights and hides there.
+  // Compare each scan with both neighbours and collect the evidence. Returns true after a pose jump.
+  bool checkShift(Pose2D& pose, const Point* cones, const int8_t* sides, int count) {
+    const float cost = mismatch(pose, cones, count);
+    if (cost < 0) return false;
+    misfit = fmaxf(0, misfit + bound(cost - 0.35f, -0.2f, 0.2f));
+    lapMisfit += fmaxf(0, cost - 0.12f);
+    // Evidence for a neighbour needs a scan that fits badly here, so skip the search otherwise.
+    const bool search = cost > 0.06f || shiftEvidence[0] > 0 || shiftEvidence[1] > 0;
+    float bestCost = 1;
+    Pose2D best = pose;
+    for (int k = 0; search && k < 2; ++k) {
+      Pose2D shifted = alongTrack(pose, k ? 3.2f : -3.2f);
+      Fit fit;
+      float shiftedCost = 1;
+      for (int iter = 0; iter < 2 && fitScan(shifted, cones, sides, count, 0.85f, fit); ++iter) shifted = fit.pose;
+      if (fit.matches >= 4) shiftedCost = fmaxf(0, mismatch(shifted, cones, count));
+      if (hypotf(shifted.x - pose.x, shifted.y - pose.y) < 1.6f) shiftedCost = 1;  // Slid back
+      shiftEvidence[k] = fmaxf(0, shiftEvidence[k] + bound(cost - shiftedCost - 0.05f, -0.4f, 0.4f));
+      if (shiftEvidence[k] > 1 && shiftedCost < bestCost) {
+        bestCost = shiftedCost;
+        best = shifted;
+      }
+    }
+    if (bestCost < 0.15f) {
+      pose = best;
+      misfit = lapMisfit = shiftEvidence[0] = shiftEvidence[1] = 0;
+      poorScans = 0;
+      mapLost = ++jumps > 1;
+      return true;
+    }
+    mapLost = misfit > 1 || poorScans > 8 || lapMisfit > 0.8f;
+    return false;
+  }
+
+  // The same position relative to the line, further along the track.
+  Pose2D alongTrack(const Pose2D& pose, float metres) const {
+    int nearest = 0;
+    float best = 1e9f;
+    for (int i = 0; i < nodeCount; ++i) {
+      const float dx = pose.x - nodes[i].racing.x, dy = pose.y - nodes[i].racing.y;
+      if (dx * dx + dy * dy < best && fabsf(angleDelta(nodes[i].yaw, pose.yaw)) < 1.5f) {
+        best = dx * dx + dy * dy;
+        nearest = i;
+      }
+    }
+    const TrackNode& from = nodes[nearest];
+    const TrackNode to = sampleStation(from.station + metres);
+    const Pose2D a = {from.racing.x, from.racing.y, from.yaw}, b = {to.racing.x, to.racing.y, to.yaw};
+    const Point moved = localToWorld(b, worldToLocal(a, {pose.x, pose.y}));
+    return {moved.x, moved.y, angleDelta(pose.yaw + to.yaw, from.yaw)};
+  }
+
+  // Pull landmarks toward a scan that fits well. Residuals are taken against the scan's own best fit,
+  // so a pose error common to all cones cannot push the map.
+  void refine(const Pose2D& pose, const Point* cones, const int8_t* sides, int count) {
+    Fit fit;
+    if (!fitScan(pose, cones, sides, count, 0.52f, fit)) return;
+    if (fit.matches < 8 || fit.matches * 10 < fit.eligible * 8 || fit.rms > 0.12f) return;
+    for (int i = 0; i < count; ++i) {
+      const float r2 = cones[i].x * cones[i].x + cones[i].y * cones[i].y;
+      if (r2 > 11.0f * 11.0f) continue;
+      const Point world = localToWorld(fit.pose, cones[i]);
+      if (matched[i] < 0) {
+        noteCandidate(world);
+        continue;
+      }
+      Landmark& lm = landmarks[matched[i]];
+      const Point error = difference(world, lm.pos);
+      if (error.x * error.x + error.y * error.y > 0.3f * 0.3f) continue;
+      const float w = 1.0f / (1.0f + 0.08f * r2);
+      lm.weight = fminf(refineWeight, lm.weight + w);
+      const Point a = anchor[matched[i]];
+      Point d = {lm.pos.x + w / lm.weight * error.x - a.x, lm.pos.y + w / lm.weight * error.y - a.y};
+      const float scale = fminf(1, maxCorrection / fmaxf(1e-3f, length(d)));
+      lm.pos = {a.x + scale * d.x, a.y + scale * d.y};
+    }
+  }
+
+  static constexpr float refineWeight = 25.0f;   // Caps the memory: one scan moves a cone by a few percent
+  static constexpr float maxCorrection = 0.6f;
+
+  void noteCandidate(Point world) {
+    int slot = -1;
+    for (int n = 0; n < nearbyCount; ++n) {
+      const Point d = difference(world, landmarks[nearby[n]].pos);
+      if (d.x * d.x + d.y * d.y < 1.2f * 1.2f) return;
+    }
+    for (int k = 0; k < candidateCount && slot < 0; ++k) {
+      if (length(difference(world, candidates[k].pos)) < 0.5f) slot = k;
+    }
+    if (slot < 0) {
+      if (candidateCount < maxCandidates) {
+        slot = candidateCount++;
+      } else {
+        slot = 0;
+        for (int k = 1; k < maxCandidates; ++k) {
+          if (candidates[k].lastSeen < candidates[slot].lastSeen) slot = k;
+        }
+      }
+      candidates[slot] = {world, 0, 0, 0};
+    }
+    Candidate& k = candidates[slot];
+    if (!k.passes || scanCount - k.lastSeen > 80) ++k.passes;
+    k.lastSeen = scanCount;
+    ++k.obs;
+    k.pos = {k.pos.x + (world.x - k.pos.x) / k.obs, k.pos.y + (world.y - k.pos.y) / k.obs};
+    if (k.passes < 2 || k.obs < 10 || landmarkCount >= maxLandmarks) return;
+    int nearest = 0;
+    for (int i = 1; i < nodeCount; ++i) {
+      if (length(difference(k.pos, nodes[i].center)) < length(difference(k.pos, nodes[nearest].center))) nearest = i;
+    }
+    const Point d = difference(k.pos, nodes[nearest].center);
+    const float lateral = d.y * cosf(nodes[nearest].yaw) - d.x * sinf(nodes[nearest].yaw);
+    if (fabsf(lateral) > 1.2f && fabsf(lateral) < 4.0f) {
+      anchor[landmarkCount] = k.pos;
+      landmarks[landmarkCount++] = {k.pos, 2.0f, 0, int16_t(lateral < 0 ? -10 : 10), k.obs};
+    }
+    k = candidates[--candidateCount];
+  }
+
+  void startDraft() {
+    memcpy(draft, nodes, sizeof(TrackNode) * nodeCount);
+    draftCount = nodeCount;
+    stage = cursor = waited = 0;
+  }
+
+  // One slice of the line rebuild, small enough to share a 50 ms scan with localization.
+  void advanceDraft() {
+    if (stage < 2) {  // Two centering passes
+      if (cursor == 0) headDraft();
+      const int end = cursor + 32 < draftCount ? cursor + 32 : draftCount;
+      for (; cursor < end; ++cursor) centerNode(draft[cursor]);
+      if (cursor < draftCount) return;
+      cursor = 0;
+      if (++stage == 2) resampleUniform();
+    } else if (stage == 2) {
+      startRacingLine();
+      ++stage;
+    } else if (stage < 3 + 12) {
+      // Coarse strides first, so long corners converge in few sweeps.
+      const int pass = stage++ - 3;
+      relaxRacingLine(pass < 4 ? 4 : (pass < 8 ? 2 : 1), 15);
+    } else {
+      finishRacingLine();
+      computeSpeedProfile();
+      stage = ready;
+    }
+  }
+
+  void commitDraft() {
+    memcpy(nodes, draft, sizeof(TrackNode) * draftCount);
+    nodeCount = draftCount;
+    trackLength = draftLength;
+    stage = idle;
+  }
 
   TrackNode sampleStation(float s) const {
     while (s >= trackLength) s -= trackLength;
@@ -485,6 +841,7 @@ class TrackMap {
     // Merge duplicate end-of-lap landmarks that overlap start-of-lap landmarks.
     int kept = 0;
     for (int j = 0; j < landmarkCount; ++j) {
+      if (landmarks[j].obs < 2) continue;  // Seen once: noise
       bool merged = false;
       if (landmarks[j].firstDist > travelled - 30.0f) {
         for (int k = 0; k < kept; ++k) {
@@ -519,90 +876,91 @@ class TrackMap {
       }
     }
 
-    finalizeCenterline();
-    computeRacingLine();
-    computeSpeedProfile();
+    rebuildLine();
+    for (int j = 0; j < landmarkCount; ++j) anchor[j] = landmarks[j].pos;
     pose = testPose;
     loopClosed = true;
     return true;
   }
 
-  // Re-center every track node midway between surveyed Left and Right cone walls.
-  void finalizeCenterline() {
-    if (nodeCount < 16) return;
-    for (int pass = 0; pass < 2; ++pass) {
-      for (int i = 0; i < nodeCount; ++i) {
-        const Point prev = nodes[(i + nodeCount - 1) % nodeCount].center;
-        const Point next = nodes[(i + 1) % nodeCount].center;
-        const Point tang = difference(next, prev);
-        if (length(tang) > 0.1f) nodes[i].yaw = atan2f(tang.y, tang.x);
-      }
-      for (int i = 0; i < nodeCount; ++i) {
-        TrackNode& n = nodes[i];
-        const float c = cosf(n.yaw), s = sinf(n.yaw);
-        float leftSum = 0, leftW = 0, rightSum = 0, rightW = 0;
-        for (int j = 0; j < landmarkCount; ++j) {
-          const Landmark& lm = landmarks[j];
-          if (lm.obs < 2 || !lm.side()) continue;
-          const Point rel = difference(lm.pos, n.center);
-          const float along = rel.x * c + rel.y * s;
-          const float lat = rel.y * c - rel.x * s;
-          if (fabsf(along) > 3.6f || fabsf(lat) > 4.2f) continue;
-          const float w = 1.0f / (0.35f + along * along);
-          if (lm.side() < 0 && lat < 0.8f) {
-            leftSum += w * lat;
-            leftW += w;
-          } else if (lm.side() > 0 && lat > -0.8f) {
-            rightSum += w * lat;
-            rightW += w;
-          }
-        }
-        if (leftW > 0.1f && rightW > 0.1f) {
-          const float yL = leftSum / leftW;
-          const float yR = rightSum / rightW;
-          const float width = yR - yL;
-          if (width >= 3.3f && width <= 5.6f) {
-            const float midShift = 0.5f * (yL + yR);
-            n.center.x -= s * midShift;
-            n.center.y += c * midShift;
-            n.halfWidth = 0.5f * width;
-          }
-        }
-        n.racing = n.center;
-      }
-    }
+  void rebuildLine() {
+    startDraft();
+    while (stage != ready) advanceDraft();
+    commitDraft();
+  }
 
-    trackLength = 0;
-    for (int i = 0; i < nodeCount; ++i) {
-      nodes[i].station = trackLength;
-      const Point next = nodes[(i + 1) % nodeCount].center;
-      trackLength += length(difference(next, nodes[i].center));
+  void headDraft() {
+    for (int i = 0; i < draftCount; ++i) {
+      const Point prev = draft[(i + draftCount - 1) % draftCount].center;
+      const Point next = draft[(i + 1) % draftCount].center;
+      const Point tang = difference(next, prev);
+      if (length(tang) > 0.1f) draft[i].yaw = atan2f(tang.y, tang.x);
     }
-    resampleUniform();
+  }
+
+  // Re-center a track node midway between the surveyed left and right cone walls.
+  void centerNode(TrackNode& n) const {
+    const float c = cosf(n.yaw), s = sinf(n.yaw);
+    float leftSum = 0, leftW = 0, rightSum = 0, rightW = 0;
+    for (int j = 0; j < landmarkCount; ++j) {
+      const Landmark& lm = landmarks[j];
+      if (lm.obs < 2 || !lm.side()) continue;
+      const Point rel = difference(lm.pos, n.center);
+      const float along = rel.x * c + rel.y * s;
+      const float lat = rel.y * c - rel.x * s;
+      if (fabsf(along) > 3.6f || fabsf(lat) > 4.2f) continue;
+      const float w = 1.0f / (0.35f + along * along);
+      if (lm.side() < 0 && lat < 0.8f) {
+        leftSum += w * lat;
+        leftW += w;
+      } else if (lm.side() > 0 && lat > -0.8f) {
+        rightSum += w * lat;
+        rightW += w;
+      }
+    }
+    if (leftW > 0.1f && rightW > 0.1f) {
+      const float yL = leftSum / leftW;
+      const float yR = rightSum / rightW;
+      const float width = yR - yL;
+      if (width >= 3.3f && width <= 5.6f) {
+        const float midShift = 0.5f * (yL + yR);
+        n.center.x -= s * midShift;
+        n.center.y += c * midShift;
+        n.halfWidth = 0.5f * width;
+      }
+    }
+  }
+
+  void measureDraft() {
+    draftLength = 0;
+    for (int i = 0; i < draftCount; ++i) {
+      draft[i].station = draftLength;
+      draftLength += length(difference(draft[(i + 1) % draftCount].center, draft[i].center));
+    }
   }
 
   // Resample closed centerline at uniform spacing (~1.8 m) and smooth minor Lap-1 jitter.
   void resampleUniform() {
-    if (nodeCount < 16 || trackLength < 40.0f) return;
-    int targetCount = int(lroundf(trackLength / 1.85f));
+    measureDraft();
+    int targetCount = int(lroundf(draftLength / 1.85f));
     if (targetCount < 32) targetCount = 32;
     if (targetCount > maxNodes) targetCount = maxNodes;
 
     TrackNode* uniform = scratchNodes;
     int seg = 0;
     for (int k = 0; k < targetCount; ++k) {
-      const float s = (trackLength * k) / targetCount;
-      while (seg + 1 < nodeCount && nodes[seg + 1].station <= s) ++seg;
-      const int next = (seg + 1) % nodeCount;
-      const float segStart = nodes[seg].station;
-      const float segEnd = (next == 0) ? trackLength : nodes[next].station;
+      const float s = (draftLength * k) / targetCount;
+      while (seg + 1 < draftCount && draft[seg + 1].station <= s) ++seg;
+      const int next = (seg + 1) % draftCount;
+      const float segStart = draft[seg].station;
+      const float segEnd = (next == 0) ? draftLength : draft[next].station;
       const float t = bound((s - segStart) / fmaxf(0.05f, segEnd - segStart), 0.0f, 1.0f);
       uniform[k] = {};
       uniform[k].center = {
-        nodes[seg].center.x + t * (nodes[next].center.x - nodes[seg].center.x),
-        nodes[seg].center.y + t * (nodes[next].center.y - nodes[seg].center.y)
+        draft[seg].center.x + t * (draft[next].center.x - draft[seg].center.x),
+        draft[seg].center.y + t * (draft[next].center.y - draft[seg].center.y)
       };
-      uniform[k].halfWidth = nodes[seg].halfWidth + t * (nodes[next].halfWidth - nodes[seg].halfWidth);
+      uniform[k].halfWidth = draft[seg].halfWidth + t * (draft[next].halfWidth - draft[seg].halfWidth);
     }
 
     // Two gentle Laplacian passes remove discrete cone quantization ripple on the centerline.
@@ -618,126 +976,128 @@ class TrackMap {
       for (int i = 0; i < targetCount; ++i) uniform[i].center = smoothed[i];
     }
 
-    nodeCount = targetCount;
-    trackLength = 0;
-    for (int i = 0; i < nodeCount; ++i) {
-      nodes[i] = uniform[i];
-      const Point prev = uniform[(i + nodeCount - 1) % nodeCount].center;
-      const Point next = uniform[(i + 1) % nodeCount].center;
-      nodes[i].yaw = atan2f(next.y - prev.y, next.x - prev.x);
-      const Point in = difference(nodes[i].center, prev), out = difference(next, nodes[i].center);
-      nodes[i].curvature = 2.0f * (in.x * out.y - in.y * out.x) /
+    draftCount = targetCount;
+    draftLength = 0;
+    for (int i = 0; i < draftCount; ++i) {
+      draft[i] = uniform[i];
+      const Point prev = uniform[(i + draftCount - 1) % draftCount].center;
+      const Point next = uniform[(i + 1) % draftCount].center;
+      draft[i].yaw = atan2f(next.y - prev.y, next.x - prev.x);
+      const Point in = difference(draft[i].center, prev), out = difference(next, draft[i].center);
+      draft[i].curvature = 2.0f * (in.x * out.y - in.y * out.x) /
                            fmaxf(0.1f, length(in) * length(out) * length(difference(next, prev)));
-      nodes[i].racing = nodes[i].center;
-      nodes[i].station = trackLength;
-      trackLength += length(difference(uniform[(i + 1) % nodeCount].center, uniform[i].center));
+      draft[i].racing = draft[i].center;
+      draft[i].station = draftLength;
+      draftLength += length(difference(uniform[(i + 1) % draftCount].center, uniform[i].center));
     }
   }
 
   // Iterative minimum-curvature racing line optimization within safe cone clearance bounds.
-  void computeRacingLine() {
-    if (nodeCount < 16) return;
-    float* offset = scratchOffset;
+  void startRacingLine() {
+    float* shift = scratchOffset;
     float* maxOff = scratchBound;
     Point* normal = scratchPoints;
-    for (int i = 0; i < nodeCount; ++i) {
-      normal[i] = {-sinf(nodes[i].yaw), cosf(nodes[i].yaw)};
-      offset[i] = 0;
+    for (int i = 0; i < draftCount; ++i) {
+      normal[i] = {-sinf(draft[i].yaw), cosf(draft[i].yaw)};
+      shift[i] = 0;
       // Body half width, cone radius and tracking reserve, plus nose overhang in tight corners.
-      maxOff[i] = bound(nodes[i].halfWidth - 1.30f - 1.2f * fabsf(nodes[i].curvature), 0.15f, 1.6f);
-      nodes[i].racing = nodes[i].center;
+      maxOff[i] = bound(draft[i].halfWidth - 1.30f - 1.2f * fabsf(draft[i].curvature), 0.15f, 1.6f);
+      draft[i].racing = draft[i].center;
     }
+  }
 
-    // Minimum curvature: projected over-relaxation on squared second differences. Coarse strides
-    // first, so long corners converge in few sweeps.
-    for (int stride = 4; stride >= 1; stride /= 2) {
-      for (int sweep = 0; sweep < 60; ++sweep) {
-        for (int i = 0; i < nodeCount; ++i) {
-          const Point p1 = nodes[(i + nodeCount - stride) % nodeCount].racing;
-          const Point n1 = nodes[(i + stride) % nodeCount].racing;
-          const Point p2 = nodes[(i + nodeCount - 2 * stride) % nodeCount].racing;
-          const Point n2 = nodes[(i + 2 * stride) % nodeCount].racing;
-          const float dx = (4 * (p1.x + n1.x) - (p2.x + n2.x)) / 6 - nodes[i].center.x;
-          const float dy = (4 * (p1.y + n1.y) - (p2.y + n2.y)) / 6 - nodes[i].center.y;
-          const float desired = dx * normal[i].x + dy * normal[i].y;
-          offset[i] = bound(offset[i] + 1.3f * (desired - offset[i]), -maxOff[i], maxOff[i]);
-          nodes[i].racing = {nodes[i].center.x + normal[i].x * offset[i],
-                             nodes[i].center.y + normal[i].y * offset[i]};
-        }
+  // Projected over-relaxation on squared second differences.
+  void relaxRacingLine(int stride, int sweeps) {
+    float* shift = scratchOffset;
+    const float* maxOff = scratchBound;
+    const Point* normal = scratchPoints;
+    for (int sweep = 0; sweep < sweeps; ++sweep) {
+      for (int i = 0; i < draftCount; ++i) {
+        const Point p1 = draft[(i + draftCount - stride) % draftCount].racing;
+        const Point n1 = draft[(i + stride) % draftCount].racing;
+        const Point p2 = draft[(i + draftCount - 2 * stride) % draftCount].racing;
+        const Point n2 = draft[(i + 2 * stride) % draftCount].racing;
+        const float dx = (4 * (p1.x + n1.x) - (p2.x + n2.x)) / 6 - draft[i].center.x;
+        const float dy = (4 * (p1.y + n1.y) - (p2.y + n2.y)) / 6 - draft[i].center.y;
+        const float desired = dx * normal[i].x + dy * normal[i].y;
+        shift[i] = bound(shift[i] + 1.3f * (desired - shift[i]), -maxOff[i], maxOff[i]);
+        draft[i].racing = {draft[i].center.x + normal[i].x * shift[i],
+                           draft[i].center.y + normal[i].y * shift[i]};
       }
     }
+  }
 
+  void finishRacingLine() {
     // Recompute stations, tangents, and signed Menger curvatures along the optimized racing line.
-    trackLength = 0;
-    for (int i = 0; i < nodeCount; ++i) {
-      nodes[i].station = trackLength;
-      const Point a = nodes[(i + nodeCount - 1) % nodeCount].racing;
-      const Point b = nodes[i].racing;
-      const Point c = nodes[(i + 1) % nodeCount].racing;
-      trackLength += length(difference(c, b));
-      nodes[i].yaw = atan2f(c.y - a.y, c.x - a.x);
+    draftLength = 0;
+    for (int i = 0; i < draftCount; ++i) {
+      draft[i].station = draftLength;
+      const Point a = draft[(i + draftCount - 1) % draftCount].racing;
+      const Point b = draft[i].racing;
+      const Point c = draft[(i + 1) % draftCount].racing;
+      draftLength += length(difference(c, b));
+      draft[i].yaw = atan2f(c.y - a.y, c.x - a.x);
 
       const Point ab = difference(b, a), bc = difference(c, b), ac = difference(c, a);
       const float denom = fmaxf(0.1f, length(ab) * length(bc) * length(ac));
-      nodes[i].curvature = 2.0f * (ab.x * bc.y - ab.y * bc.x) / denom;
+      draft[i].curvature = 2.0f * (ab.x * bc.y - ab.y * bc.x) / denom;
     }
   }
 
   // Closed-loop forward-backward velocity profile using EV power curve, aero drag/downforce, and friction circle.
   void computeSpeedProfile() {
-    if (nodeCount < 16) return;
     constexpr float topSpeed = 45.0f;      // Above the drag-limited speed on these tracks
     constexpr float share = 0.94f;         // Lateral grip used in corners
     constexpr float baseLatGrip = share * 1.45f * 9.81f;
     constexpr float aeroLatFactor = share * 1.45f * 0.6125f * 2.4f / Vehicle::mass;
 
-    for (int i = 0; i < nodeCount; ++i) {
-      const float kPrev = fabsf(nodes[(i + nodeCount - 1) % nodeCount].curvature);
-      const float kCurr = fabsf(nodes[i].curvature);
-      const float kNext = fabsf(nodes[(i + 1) % nodeCount].curvature);
+    for (int i = 0; i < draftCount; ++i) {
+      const float kPrev = fabsf(draft[(i + draftCount - 1) % draftCount].curvature);
+      const float kCurr = fabsf(draft[i].curvature);
+      const float kNext = fabsf(draft[(i + 1) % draftCount].curvature);
       const float effK = fmaxf(0.0f, fmaxf(kCurr, 0.88f * fmaxf(kPrev, kNext)) - 0.002f);
       if (effK <= aeroLatFactor + 1e-4f) {
-        nodes[i].speed = topSpeed;
+        draft[i].speed = topSpeed;
       } else {
-        nodes[i].speed = fminf(topSpeed, sqrtf(baseLatGrip / (effK - aeroLatFactor)));
+        draft[i].speed = fminf(topSpeed, sqrtf(baseLatGrip / (effK - aeroLatFactor)));
       }
     }
 
     // Two cyclic forward passes (motor traction + aero drag + friction circle).
     for (int pass = 0; pass < 2; ++pass) {
-      for (int i = 0; i < nodeCount; ++i) {
-        const int next = (i + 1) % nodeCount;
-        const float ds = length(difference(nodes[next].racing, nodes[i].racing));
-        const float v = nodes[i].speed;
+      for (int i = 0; i < draftCount; ++i) {
+        const int next = (i + 1) % draftCount;
+        const float ds = length(difference(draft[next].racing, draft[i].racing));
+        const float v = draft[i].speed;
         const float pressure = 0.6125f * v * v;
         const float load = Vehicle::mass * 9.81f + pressure * 2.4f;
         const float resist = 1.1f * pressure + 0.015f * load;
         const float grip = 0.97f * 1.45f * load;
-        const float latForce = fminf(0.99f * grip, Vehicle::mass * v * v * fabsf(nodes[i].curvature));
+        const float latForce = fminf(0.99f * grip, Vehicle::mass * v * v * fabsf(draft[i].curvature));
         const float availForce = sqrtf(fmaxf(0.0f, grip * grip - latForce * latForce));
         const float motorForce = fminf(3300.0f, 80000.0f * Vehicle::efficiency / fmaxf(v, 1.0f));
         const float netAccel = fmaxf(0.0f, (fminf(motorForce, availForce) - resist) / Vehicle::mass);
         const float vNext = sqrtf(v * v + 2.0f * netAccel * ds);
-        nodes[next].speed = fminf(nodes[next].speed, vNext);
+        draft[next].speed = fminf(draft[next].speed, vNext);
       }
     }
 
     // Two cyclic backward passes (braking + aero drag + friction circle with safety reserve).
     for (int pass = 0; pass < 2; ++pass) {
-      for (int i = nodeCount - 1; i >= 0; --i) {
-        const int prev = (i + nodeCount - 1) % nodeCount;
-        const float ds = length(difference(nodes[i].racing, nodes[prev].racing));
-        const float v = nodes[i].speed;
+      for (int i = draftCount - 1; i >= 0; --i) {
+        const int prev = (i + draftCount - 1) % draftCount;
+        const float ds = length(difference(draft[i].racing, draft[prev].racing));
+        const float v = draft[i].speed;
         const float pressure = 0.6125f * v * v;
         const float load = Vehicle::mass * 9.81f + pressure * 2.4f;
         const float resist = 1.1f * pressure + 0.015f * load;
         const float grip = 0.91f * 1.45f * load;
-        const float maxK = fmaxf(fabsf(nodes[prev].curvature), fabsf(nodes[i].curvature));
+        const float maxK = fmaxf(fabsf(draft[prev].curvature), fabsf(draft[i].curvature));
         const float latForce = fminf(0.98f * grip, Vehicle::mass * v * v * maxK);
         const float brakeForce = sqrtf(fmaxf(0.0f, grip * grip - latForce * latForce)) + 0.7f * resist;
         const float decel = brakeForce / Vehicle::mass;
         const float vPrev = sqrtf(v * v + 2.0f * decel * ds);
-        nodes[prev].speed = fminf(nodes[prev].speed, vPrev);
+        draft[prev].speed = fminf(draft[prev].speed, vPrev);
       }
     }
   }

@@ -1,0 +1,103 @@
+## normal 25-42 ms, 1% loss, grip 1.45
+easy   300 runs | off 0 (lap 2+: 0) stuck 0 | contacts lap 1: 0, lap 2+: 0 (0 runs) | min gap lap 1: 0.75, lap 2+: 0.35 m
+       lap time  14.563 10.333 10.076 10.076 10.077 10.076 10.076 10.076
+       map rms m  0.087 0.086 0.085 0.085 0.084 0.084 0.084 0.083
+       map local  0.010 0.007 0.007 0.006 0.006 0.006 0.005 0.005
+       map worst  0.38 0.37 0.36 0.36 0.35 0.35 0.35 0.34
+       map moved  0.194 0.194 0.194 0.194 0.194 0.194 0.194 0.194
+       phantoms   0 0 0 0 0 0 0 0
+       map dropped 0, pose recovered 0, largest steering step 0.08
+medium 300 runs | off 0 (lap 2+: 0) stuck 0 | contacts lap 1: 0, lap 2+: 0 (0 runs) | min gap lap 1: 0.47, lap 2+: 0.06 m
+       lap time  16.858 11.939 11.687 11.688 11.688 11.688 11.689 11.688
+       map rms m  0.091 0.090 0.089 0.089 0.089 0.088 0.088 0.088
+       map local  0.009 0.007 0.006 0.006 0.006 0.006 0.005 0.005
+       map worst  0.55 0.53 0.52 0.52 0.51 0.51 0.50 0.50
+       map moved  0.208 0.208 0.208 0.208 0.209 0.209 0.209 0.209
+       phantoms   0 0 0 0 0 0 0 0
+       map dropped 0, pose recovered 0, largest steering step 0.11
+hard   300 runs | off 0 (lap 2+: 0) stuck 0 | contacts lap 1: 1, lap 2+: 0 (1 runs) | min gap lap 1: -0.09, lap 2+: 0.11 m
+       lap time  20.703 15.727 15.555 15.556 15.557 15.557 15.556 15.557
+       map rms m  0.067 0.066 0.066 0.066 0.065 0.065 0.065 0.065
+       map local  0.007 0.006 0.005 0.005 0.004 0.004 0.004 0.004
+       map worst  0.45 0.44 0.43 0.43 0.42 0.42 0.42 0.42
+       map moved  0.142 0.142 0.142 0.142 0.142 0.142 0.142 0.142
+       phantoms   0 0 0 0 0 0 0 0
+       map dropped 0, pose recovered 0, largest steering step 0.13
+## grip 1.30
+easy   300 runs | off 282 (lap 2+: 282) stuck 0 | contacts lap 1: 1, lap 2+: 1162 (298 runs) | min gap lap 1: -0.07, lap 2+: -0.16 m
+       lap time  14.987 11.403 11.434 11.460 11.521 11.446 11.471 11.503
+       map rms m  0.045 0.044 0.043 0.043 0.043 0.042 0.042 0.042
+       map local  0.008 0.006 0.005 0.005 0.005 0.004 0.004 0.004
+       map worst  0.25 0.24 0.23 0.23 0.22 0.22 0.22 0.22
+       map moved  0.086 0.086 0.086 0.086 0.086 0.086 0.086 0.086
+       phantoms   0 0 0 0 0 0 0 0
+       map dropped 0, pose recovered 0, largest steering step 0.76
+       failed: 1 off lap 2, 4 off lap 2, 5 off lap 2, 6 off lap 2, 7 off lap 2, 8 off lap 2, 9 off lap 3, 10 off lap 2, 11 off lap 2, 12 off lap 3, 13 off lap 4, 14 off lap 2, 15 off lap 2, 16 off lap 2, 17 off lap 2, 18 off lap 3, 19 off lap 2, 20 off lap 2, 21 off lap 2, 22 off lap 2, 23 off lap 2, 24 off lap 2, 25 off lap 2, 26 off lap 3, 27 off lap 2, 28 off lap 2, 29 off lap 2, 30 off lap 2, 31 off lap 4, 32 off lap 2, 33 off lap 2, 35 off lap 2, 37 off lap 2, 39 off lap 3, 40 off lap 2, 41 off lap 2, 42 off lap 2, 43 off lap 5, 44 off lap 2, 45 off lap 2, 46 off lap 2, 47 off lap 2, 48 off lap 2, 49 off lap 3, 50 off lap 2, 51 off lap 2, 52 off lap 2, 53 off lap 2, 54 off lap 3, 55 off lap 2, 56 off lap 2, 57 off lap 3, 58 off lap 2, 59 off lap 2, 60 off lap 2, 61 off lap 6, 62 off lap 2, 63 off lap 2, 64 off lap 2, 65 off lap 2, 66 off lap 2, 67 off lap 6, 68 off lap 2, 69 off lap 2, 70 off lap 2, 72 off lap 2, 73 off lap 2, 74 off lap 2, 75 off lap 3, 76 off lap 2, 77 off lap 2, 78 off lap 2, 79 off lap 2, 80 off lap 2, 81 off lap 2, 82 off lap 2, 83 off lap 2, 84 off lap 2, 86 off lap 2, 87 off lap 2, 88 off lap 2, 89 off lap 2, 91 off lap 2, 92 off lap 2, 94 off lap 2, 95 off lap 2, 96 off lap 2, 97 off lap 3, 98 off lap 2, 99 off lap 2, 101 off lap 2, 102 off lap 2, 104 off lap 2, 105 off lap 2, 106 off lap 2, 107 off lap 2, 108 off lap 2, 109 off lap 2, 110 off lap 2, 111 off lap 3, 112 off lap 2, 113 off lap 2, 114 off lap 2, 115 off lap 8, 116 off lap 2, 117 off lap 2, 118 off lap 2, 119 off lap 2, 120 off lap 2, 121 off lap 2, 122 off lap 2, 123 off lap 2, 124 off lap 2, 125 off lap 2, 126 off lap 2, 127 off lap 2, 128 off lap 3, 129 off lap 3, 130 off lap 2, 131 off lap 2, 132 off lap 2, 133 off lap 2, 134 off lap 2, 135 off lap 2, 136 off lap 2, 137 off lap 2, 138 off lap 2, 139 off lap 7, 140 off lap 2, 141 off lap 2, 142 off lap 2, 143 off lap 6, 144 off lap 2, 145 off lap 2, 146 off lap 2, 147 off lap 2, 148 off lap 2, 149 off lap 2, 150 off lap 3, 151 off lap 2, 152 off lap 2, 153 off lap 2, 154 off lap 2, 155 off lap 2, 156 off lap 2, 157 off lap 2, 158 off lap 2, 159 off lap 2, 160 off lap 2, 161 off lap 2, 162 off lap 2, 163 off lap 2, 164 off lap 2, 166 off lap 2, 167 off lap 2, 168 off lap 2, 169 off lap 3, 170 off lap 2, 171 off lap 2, 172 off lap 2, 173 off lap 2, 174 off lap 5, 175 off lap 7, 176 off lap 2, 177 off lap 2, 178 off lap 3, 179 off lap 2, 180 off lap 2, 181 off lap 2, 182 off lap 2, 183 off lap 2, 184 off lap 2, 185 off lap 2, 186 off lap 2, 187 off lap 3, 188 off lap 2, 189 off lap 2, 190 off lap 2, 191 off lap 2, 192 off lap 2, 193 off lap 2, 194 off lap 2, 195 off lap 2, 196 off lap 3, 197 off lap 2, 198 off lap 2, 199 off lap 3, 201 off lap 3, 202 off lap 2, 203 off lap 2, 204 off lap 2, 205 off lap 2, 206 off lap 2, 207 off lap 2, 208 off lap 2, 210 off lap 2, 211 off lap 3, 212 off lap 2, 213 off lap 2, 214 off lap 2, 215 off lap 3, 216 off lap 2, 217 off lap 2, 218 off lap 2, 219 off lap 3, 220 off lap 2, 221 off lap 2, 222 off lap 2, 223 off lap 2, 224 off lap 2, 225 off lap 2, 226 off lap 2, 227 off lap 3, 228 off lap 2, 229 off lap 3, 230 off lap 2, 231 off lap 2, 232 off lap 2, 233 off lap 2, 234 off lap 2, 235 off lap 2, 236 off lap 2, 237 off lap 3, 238 off lap 2, 239 off lap 2, 240 off lap 2, 241 off lap 3, 242 off lap 2, 243 off lap 2, 244 off lap 2, 245 off lap 3, 246 off lap 2, 248 off lap 2, 249 off lap 2, 250 off lap 4, 251 off lap 5, 252 off lap 2, 253 off lap 2, 254 off lap 2, 255 off lap 2, 256 off lap 2, 257 off lap 2, 258 off lap 2, 259 off lap 2, 260 off lap 2, 261 off lap 2, 262 off lap 2, 263 off lap 2, 264 off lap 2, 265 off lap 2, 266 off lap 2, 267 off lap 2, 268 off lap 2, 269 off lap 2, 270 off lap 2, 271 off lap 2, 272 off lap 3, 273 off lap 4, 274 off lap 2, 275 off lap 2, 276 off lap 3, 277 off lap 3, 278 off lap 2, 279 off lap 2, 280 off lap 2, 281 off lap 3, 282 off lap 2, 284 off lap 2, 285 off lap 2, 286 off lap 2, 287 off lap 2, 288 off lap 2, 289 off lap 2, 290 off lap 3, 292 off lap 2, 293 off lap 2, 294 off lap 2, 295 off lap 2, 296 off lap 2, 298 off lap 2, 299 off lap 3, 300 off lap 2
+medium 300 runs | off 257 (lap 2+: 252) stuck 0 | contacts lap 1: 136, lap 2+: 1062 (287 runs) | min gap lap 1: -0.16, lap 2+: -0.16 m
+       lap time  17.353 12.309 12.119 12.145 12.147 12.128 12.125 12.126
+       map rms m  0.066 0.065 0.064 0.064 0.063 0.063 0.063 0.063
+       map local  0.009 0.007 0.006 0.006 0.005 0.005 0.005 0.005
+       map worst  0.36 0.34 0.34 0.33 0.33 0.32 0.32 0.32
+       map moved  0.124 0.124 0.124 0.124 0.124 0.124 0.124 0.124
+       phantoms   0 0 0 0 0 0 0 0
+       map dropped 0, pose recovered 0, largest steering step 0.88
+       failed: 1 off lap 2, 2 off lap 2, 3 off lap 2, 4 off lap 2, 5 off lap 2, 8 off lap 2, 9 off lap 2, 10 off lap 3, 12 off lap 2, 13 off lap 2, 14 off lap 2, 15 off lap 2, 16 off lap 2, 17 off lap 3, 18 off lap 2, 19 off lap 2, 20 off lap 2, 21 off lap 3, 22 off lap 2, 23 off lap 2, 26 off lap 2, 27 off lap 8, 28 off lap 2, 30 off lap 2, 31 off lap 2, 32 off lap 2, 33 off lap 2, 34 off lap 2, 35 off lap 2, 37 off lap 2, 38 off lap 2, 39 off lap 3, 40 off lap 2, 43 off lap 2, 44 off lap 2, 45 off lap 2, 46 off lap 5, 47 off lap 2, 48 off lap 2, 49 off lap 2, 50 off lap 2, 51 off lap 2, 52 off lap 5, 53 off lap 2, 54 off lap 2, 55 off lap 2, 56 off lap 2, 57 off lap 3, 58 off lap 2, 60 off lap 2, 61 off lap 2, 63 off lap 2, 64 off lap 2, 66 off lap 2, 67 off lap 2, 69 off lap 2, 70 off lap 2, 71 off lap 2, 72 off lap 2, 73 off lap 2, 74 off lap 2, 75 off lap 2, 76 off lap 2, 77 off lap 3, 79 off lap 2, 80 off lap 2, 81 off lap 2, 83 off lap 1, 84 off lap 2, 85 off lap 2, 86 off lap 2, 87 off lap 2, 88 off lap 3, 89 off lap 3, 90 off lap 2, 91 off lap 2, 92 off lap 2, 93 off lap 2, 94 off lap 2, 95 off lap 2, 96 off lap 2, 97 off lap 4, 98 off lap 2, 99 off lap 2, 100 off lap 3, 101 off lap 2, 102 off lap 3, 103 off lap 3, 104 off lap 4, 106 off lap 2, 107 off lap 2, 108 off lap 2, 109 off lap 3, 110 off lap 3, 111 off lap 2, 112 off lap 2, 113 off lap 2, 114 off lap 3, 116 off lap 2, 117 off lap 2, 118 off lap 3, 119 off lap 2, 120 off lap 2, 121 off lap 2, 122 off lap 2, 123 off lap 2, 126 off lap 3, 127 off lap 2, 128 off lap 2, 129 off lap 2, 130 off lap 3, 131 off lap 2, 132 off lap 2, 133 off lap 2, 134 off lap 2, 135 off lap 2, 136 off lap 2, 137 off lap 2, 138 off lap 2, 139 off lap 3, 140 off lap 2, 141 off lap 2, 142 off lap 2, 144 off lap 3, 145 off lap 2, 146 off lap 3, 147 off lap 2, 149 off lap 3, 150 off lap 2, 151 off lap 2, 153 off lap 3, 157 off lap 1, 159 off lap 2, 161 off lap 2, 162 off lap 2, 163 off lap 2, 164 off lap 3, 165 off lap 2, 166 off lap 2, 167 off lap 2, 168 off lap 2, 169 off lap 2, 170 off lap 3, 171 off lap 3, 172 off lap 2, 173 off lap 2, 174 off lap 2, 175 off lap 2, 176 off lap 2, 177 off lap 2, 178 off lap 2, 179 off lap 2, 180 off lap 2, 181 off lap 2, 182 off lap 2, 183 off lap 2, 184 off lap 3, 185 off lap 2, 186 off lap 2, 187 off lap 2, 188 off lap 2, 189 off lap 6, 190 off lap 2, 191 off lap 2, 194 off lap 2, 195 off lap 2, 196 off lap 2, 197 off lap 2, 198 off lap 5, 199 off lap 3, 200 off lap 2, 201 off lap 3, 203 off lap 2, 204 off lap 2, 205 off lap 2, 206 off lap 3, 208 off lap 2, 209 off lap 2, 210 off lap 2, 211 off lap 3, 213 off lap 3, 216 off lap 2, 217 off lap 3, 218 off lap 2, 219 off lap 2, 220 off lap 2, 221 off lap 2, 222 off lap 2, 223 off lap 3, 224 off lap 2, 225 off lap 3, 226 off lap 2, 227 off lap 3, 228 off lap 2, 230 off lap 2, 231 off lap 3, 232 off lap 2, 233 off lap 2, 234 off lap 2, 235 off lap 1, 236 off lap 2, 237 off lap 2, 238 off lap 2, 240 off lap 2, 242 off lap 3, 243 off lap 1, 244 off lap 3, 245 off lap 2, 246 off lap 2, 247 off lap 4, 248 off lap 2, 249 off lap 2, 250 off lap 3, 251 off lap 2, 252 off lap 2, 255 off lap 2, 256 off lap 2, 257 off lap 2, 258 off lap 2, 259 off lap 2, 260 off lap 2, 261 off lap 3, 262 off lap 3, 263 off lap 2, 264 off lap 2, 265 off lap 2, 266 off lap 1, 267 off lap 5, 269 off lap 2, 270 off lap 2, 271 off lap 2, 272 off lap 2, 273 off lap 2, 274 off lap 3, 275 off lap 3, 276 off lap 3, 277 off lap 2, 278 off lap 2, 279 off lap 2, 280 off lap 7, 281 off lap 6, 282 off lap 2, 283 off lap 2, 284 off lap 2, 285 off lap 2, 286 off lap 2, 287 off lap 3, 288 off lap 2, 289 off lap 2, 290 off lap 2, 291 off lap 2, 292 off lap 2, 293 off lap 2, 294 off lap 2, 298 off lap 2, 299 off lap 2, 300 off lap 2
+hard   300 runs | off 268 (lap 2+: 218) stuck 0 | contacts lap 1: 413, lap 2+: 984 (293 runs) | min gap lap 1: -0.16, lap 2+: -0.16 m
+       lap time  21.314 16.025 15.855 15.844 15.867 15.846 15.862 15.880
+       map rms m  0.060 0.059 0.058 0.058 0.058 0.057 0.057 0.057
+       map local  0.008 0.006 0.005 0.005 0.004 0.004 0.004 0.004
+       map worst  0.37 0.36 0.36 0.36 0.36 0.35 0.35 0.35
+       map moved  0.095 0.095 0.095 0.095 0.095 0.095 0.095 0.095
+       phantoms   0 0 0 0 0 0 0 0
+       map dropped 0, pose recovered 0, largest steering step 0.94
+       failed: 1 off lap 2, 2 off lap 2, 3 off lap 2, 4 off lap 1, 5 off lap 2, 6 off lap 2, 7 off lap 1, 8 off lap 2, 9 off lap 2, 10 off lap 4, 12 off lap 2, 13 off lap 1, 14 off lap 2, 15 off lap 1, 17 off lap 2, 18 off lap 1, 19 off lap 2, 20 off lap 2, 21 off lap 2, 22 off lap 1, 23 off lap 3, 24 off lap 2, 25 off lap 2, 26 off lap 2, 27 off lap 2, 28 off lap 1, 31 off lap 2, 33 off lap 3, 34 off lap 2, 35 off lap 1, 36 off lap 2, 37 off lap 2, 38 off lap 2, 39 off lap 2, 40 off lap 2, 41 off lap 2, 42 off lap 2, 43 off lap 2, 44 off lap 2, 45 off lap 2, 46 off lap 2, 47 off lap 2, 48 off lap 1, 49 off lap 1, 50 off lap 2, 51 off lap 3, 52 off lap 1, 53 off lap 2, 54 off lap 2, 55 off lap 3, 56 off lap 2, 57 off lap 1, 58 off lap 2, 59 off lap 4, 61 off lap 2, 62 off lap 1, 63 off lap 2, 64 off lap 1, 65 off lap 3, 67 off lap 2, 68 off lap 3, 69 off lap 2, 70 off lap 2, 71 off lap 2, 73 off lap 1, 74 off lap 2, 75 off lap 1, 76 off lap 2, 77 off lap 3, 79 off lap 2, 80 off lap 2, 81 off lap 2, 82 off lap 2, 83 off lap 1, 84 off lap 1, 85 off lap 2, 86 off lap 2, 87 off lap 2, 88 off lap 2, 89 off lap 1, 90 off lap 2, 91 off lap 2, 92 off lap 1, 93 off lap 2, 94 off lap 1, 95 off lap 1, 96 off lap 2, 97 off lap 2, 98 off lap 2, 99 off lap 2, 100 off lap 1, 101 off lap 2, 102 off lap 2, 104 off lap 2, 105 off lap 2, 106 off lap 2, 107 off lap 2, 108 off lap 2, 109 off lap 2, 111 off lap 2, 112 off lap 2, 113 off lap 4, 114 off lap 1, 115 off lap 7, 117 off lap 1, 118 off lap 2, 119 off lap 2, 120 off lap 2, 121 off lap 2, 123 off lap 2, 124 off lap 2, 125 off lap 2, 126 off lap 2, 127 off lap 2, 128 off lap 2, 129 off lap 1, 130 off lap 2, 131 off lap 1, 132 off lap 2, 133 off lap 1, 134 off lap 2, 135 off lap 2, 136 off lap 2, 138 off lap 2, 139 off lap 2, 140 off lap 2, 141 off lap 2, 142 off lap 2, 143 off lap 1, 144 off lap 1, 145 off lap 2, 146 off lap 1, 147 off lap 2, 148 off lap 1, 149 off lap 1, 150 off lap 1, 151 off lap 2, 152 off lap 2, 153 off lap 2, 155 off lap 2, 156 off lap 1, 157 off lap 1, 158 off lap 3, 159 off lap 2, 160 off lap 2, 161 off lap 2, 163 off lap 2, 164 off lap 1, 165 off lap 2, 167 off lap 2, 168 off lap 2, 169 off lap 2, 170 off lap 2, 172 off lap 1, 173 off lap 2, 174 off lap 2, 175 off lap 2, 177 off lap 2, 178 off lap 2, 179 off lap 3, 180 off lap 2, 181 off lap 2, 182 off lap 2, 183 off lap 2, 185 off lap 2, 186 off lap 2, 187 off lap 2, 188 off lap 1, 189 off lap 3, 190 off lap 2, 191 off lap 1, 192 off lap 2, 193 off lap 2, 194 off lap 6, 195 off lap 2, 197 off lap 2, 198 off lap 2, 199 off lap 2, 200 off lap 2, 201 off lap 2, 203 off lap 2, 204 off lap 2, 205 off lap 2, 206 off lap 2, 207 off lap 2, 208 off lap 2, 209 off lap 5, 210 off lap 2, 211 off lap 2, 212 off lap 2, 213 off lap 2, 214 off lap 2, 215 off lap 2, 216 off lap 2, 217 off lap 2, 219 off lap 2, 220 off lap 2, 221 off lap 2, 223 off lap 2, 224 off lap 2, 225 off lap 2, 226 off lap 2, 227 off lap 1, 229 off lap 2, 230 off lap 2, 231 off lap 1, 232 off lap 1, 233 off lap 3, 234 off lap 2, 235 off lap 2, 236 off lap 2, 237 off lap 2, 238 off lap 2, 239 off lap 3, 240 off lap 2, 241 off lap 2, 242 off lap 1, 243 off lap 2, 244 off lap 2, 245 off lap 2, 246 off lap 2, 247 off lap 2, 248 off lap 2, 249 off lap 2, 250 off lap 2, 251 off lap 3, 252 off lap 2, 253 off lap 2, 254 off lap 1, 255 off lap 1, 257 off lap 2, 258 off lap 2, 259 off lap 2, 260 off lap 2, 261 off lap 2, 263 off lap 2, 266 off lap 2, 267 off lap 1, 268 off lap 2, 269 off lap 2, 270 off lap 2, 271 off lap 1, 272 off lap 1, 273 off lap 3, 274 off lap 2, 275 off lap 1, 277 off lap 2, 279 off lap 2, 280 off lap 2, 281 off lap 4, 283 off lap 2, 284 off lap 2, 285 off lap 2, 286 off lap 2, 287 off lap 2, 288 off lap 2, 289 off lap 2, 290 off lap 2, 291 off lap 2, 292 off lap 2, 293 off lap 3, 294 off lap 2, 295 off lap 2, 296 off lap 2, 297 off lap 5, 298 off lap 2, 299 off lap 2, 300 off lap 2
+## grip 1.60
+easy   300 runs | off 0 (lap 2+: 0) stuck 0 | contacts lap 1: 0, lap 2+: 0 (0 runs) | min gap lap 1: 1.16, lap 2+: 0.35 m
+       lap time  14.558 10.396 10.144 10.145 10.145 10.145 10.145 10.145
+       map rms m  0.091 0.090 0.089 0.089 0.089 0.088 0.088 0.088
+       map local  0.010 0.008 0.007 0.006 0.006 0.006 0.006 0.005
+       map worst  0.40 0.38 0.38 0.37 0.37 0.37 0.36 0.36
+       map moved  0.205 0.205 0.205 0.205 0.205 0.206 0.206 0.206
+       phantoms   0 0 0 0 0 0 0 0
+       map dropped 0, pose recovered 0, largest steering step 0.08
+medium 300 runs | off 0 (lap 2+: 0) stuck 0 | contacts lap 1: 0, lap 2+: 0 (0 runs) | min gap lap 1: 0.57, lap 2+: 0.08 m
+       lap time  16.833 12.026 11.787 11.788 11.788 11.788 11.789 11.788
+       map rms m  0.094 0.093 0.092 0.092 0.092 0.091 0.091 0.091
+       map local  0.009 0.007 0.006 0.006 0.006 0.006 0.005 0.005
+       map worst  0.50 0.49 0.48 0.48 0.47 0.47 0.47 0.47
+       map moved  0.216 0.216 0.217 0.217 0.217 0.217 0.217 0.217
+       phantoms   0 0 0 0 0 0 0 0
+       map dropped 0, pose recovered 0, largest steering step 0.10
+hard   300 runs | off 0 (lap 2+: 0) stuck 0 | contacts lap 1: 0, lap 2+: 0 (0 runs) | min gap lap 1: 0.62, lap 2+: 0.10 m
+       lap time  20.735 15.882 15.723 15.723 15.725 15.724 15.724 15.723
+       map rms m  0.072 0.072 0.071 0.071 0.071 0.071 0.070 0.070
+       map local  0.008 0.006 0.005 0.005 0.005 0.004 0.004 0.004
+       map worst  0.52 0.50 0.49 0.49 0.48 0.48 0.47 0.47
+       map moved  0.152 0.152 0.152 0.152 0.152 0.152 0.152 0.152
+       phantoms   0 0 0 0 0 0 0 0
+       map dropped 0, pose recovered 0, largest steering step 0.13
+## 0-67 ms, 5% loss
+easy   300 runs | off 0 (lap 2+: 0) stuck 0 | contacts lap 1: 0, lap 2+: 2 (1 runs) | min gap lap 1: 0.47, lap 2+: -0.02 m
+       lap time  14.596 10.335 10.078 10.080 10.078 10.078 10.079 10.079
+       map rms m  0.093 0.092 0.091 0.091 0.091 0.090 0.090 0.090
+       map local  0.010 0.008 0.007 0.007 0.006 0.006 0.006 0.006
+       map worst  0.51 0.49 0.48 0.48 0.47 0.47 0.47 0.47
+       map moved  0.206 0.206 0.206 0.207 0.207 0.207 0.207 0.207
+       phantoms   0 0 0 0 0 0 0 0
+       map dropped 0, pose recovered 0, largest steering step 0.12
+medium 300 runs | off 0 (lap 2+: 0) stuck 0 | contacts lap 1: 5, lap 2+: 0 (4 runs) | min gap lap 1: -0.16, lap 2+: 0.08 m
+       lap time  16.990 11.944 11.691 11.692 11.692 11.691 11.695 11.694
+       map rms m  0.100 0.099 0.098 0.098 0.097 0.097 0.097 0.096
+       map local  0.010 0.008 0.007 0.007 0.006 0.006 0.006 0.006
+       map worst  0.62 0.60 0.60 0.59 0.59 0.58 0.58 0.58
+       map moved  0.217 0.217 0.217 0.217 0.218 0.218 0.218 0.218
+       phantoms   0 0 0 0 0 0 0 0
+       map dropped 0, pose recovered 0, largest steering step 0.16
+hard   300 runs | off 0 (lap 2+: 0) stuck 0 | contacts lap 1: 13, lap 2+: 0 (9 runs) | min gap lap 1: -0.16, lap 2+: 0.07 m
+       lap time  20.838 15.730 15.557 15.557 15.557 15.559 15.557 15.560
+       map rms m  0.096 0.095 0.094 0.094 0.094 0.093 0.093 0.093
+       map local  0.010 0.007 0.006 0.006 0.006 0.005 0.005 0.005
+       map worst  0.85 0.81 0.80 0.79 0.79 0.79 0.78 0.78
+       map moved  0.184 0.184 0.184 0.184 0.184 0.184 0.184 0.184
+       phantoms   0 0 0 0 0 0 0 0
+       map dropped 0, pose recovered 0, largest steering step 0.22

@@ -249,7 +249,7 @@ struct Lap {
   int contacts = 0;
   double clearance = 1e9;
   // Test-only comparison of the map with the true cones, after removing a rigid motion.
-  double mapRms = -1, mapWorst = 0, mapMoved = 0, mapTurned = 0;
+  double mapRms = -1, mapLocal = 0, mapWorst = 0, mapMoved = 0, mapTurned = 0;
   int phantoms = 0, landmarks = 0;
 };
 
@@ -304,6 +304,40 @@ void measureMap(const sim::Track& track, const sim::Car& car, const Driver& driv
     tx = gx - (std::cos(yaw) * fx - std::sin(yaw) * fy);
     ty = gy - (std::sin(yaw) * fx + std::cos(yaw) * fy);
   }
+  // Shape error a scan can see: cone positions relative to the cones within 12 m.
+  std::vector<sim::Vec> placed, truth;
+  for (int i = 0; i < map.landmarkCount; ++i) {
+    const Point p = map.landmarks[i].pos;
+    const double x = std::cos(yaw) * p.x - std::sin(yaw) * p.y + tx, y = std::sin(yaw) * p.x + std::cos(yaw) * p.y + ty;
+    for (const sim::Vec& v : track.cones)
+      if (std::hypot(v.x - x, v.y - y) < 1.2) {
+        placed.push_back({x, y});
+        truth.push_back(v);
+        break;
+      }
+  }
+  double local = 0;
+  for (size_t i = 0; i < placed.size(); ++i) {
+    double ax = 0, ay = 0, bx = 0, by = 0, n = 0, dot = 0, cross = 0;
+    for (int pass = 0; pass < 2; ++pass) {
+      for (size_t j = 0; j < placed.size(); ++j) {
+        if (std::hypot(truth[j].x - truth[i].x, truth[j].y - truth[i].y) > 12) continue;
+        if (!pass) {
+          ax += placed[j].x, ay += placed[j].y, bx += truth[j].x, by += truth[j].y, ++n;
+        } else {
+          const double px = placed[j].x - ax, py = placed[j].y - ay, qx = truth[j].x - bx, qy = truth[j].y - by;
+          dot += px * qx + py * qy;
+          cross += px * qy - py * qx;
+        }
+      }
+      if (!pass) ax /= n, ay /= n, bx /= n, by /= n;
+    }
+    const double a = std::atan2(cross, dot), px = placed[i].x - ax, py = placed[i].y - ay;
+    const double ex = std::cos(a) * px - std::sin(a) * py + bx - truth[i].x;
+    const double ey = std::sin(a) * px + std::cos(a) * py + by - truth[i].y;
+    local += ex * ex + ey * ey;
+  }
+  lap.mapLocal = placed.empty() ? 0 : std::sqrt(local / placed.size());
   double sum = 0;
   int n = 0;
   lap.landmarks = map.landmarkCount;
@@ -335,9 +369,14 @@ void misclose(Driver& driver, double metres) {
     map.nodes[i].center.x += a * dx;
     map.nodes[i].center.y += a * dy;
   }
+#ifdef OLD_MAP  // Firmware before the map was refined continuously
   map.finalizeCenterline();
   map.computeRacingLine();
   map.computeSpeedProfile();
+#else
+  map.rebuildLine();
+  for (int i = 0; i < map.landmarkCount; ++i) map.anchor[i] = map.landmarks[i].pos;
+#endif
   driver.odometry.pose.x += dx;
   driver.odometry.pose.y += dy;
 }
@@ -528,7 +567,7 @@ int main(int argc, char** argv) {
     if (!options.levels[l]) continue;
     int off = 0, stuck = 0, offLate = 0, total = 0, dropped = 0, recovered = 0, contacts1 = 0, contacts = 0, touched = 0;
     double clearance1 = 1e9, clearance = 1e9, jump = 0;
-    std::vector<double> time(options.laps), rms(options.laps), moved(options.laps), worst(options.laps);
+    std::vector<double> time(options.laps), rms(options.laps), local(options.laps), moved(options.laps), worst(options.laps);
     std::vector<int> finished(options.laps), mapped(options.laps), phantoms(options.laps);
     std::string failed;
     for (const Run& r : runs) {
@@ -558,7 +597,7 @@ int main(int argc, char** argv) {
         if (ok && int(k) < r.completed) {
           time[k] += lap.time, ++finished[k];
           if (lap.mapRms >= 0) {
-            rms[k] += lap.mapRms, moved[k] += lap.mapMoved, ++mapped[k];
+            rms[k] += lap.mapRms, local[k] += lap.mapLocal, moved[k] += lap.mapMoved, ++mapped[k];
             worst[k] = std::max(worst[k], lap.mapWorst);
             phantoms[k] += lap.phantoms;
           }
@@ -578,6 +617,8 @@ int main(int argc, char** argv) {
     for (int k = 0; k < options.laps; ++k) std::printf(" %.3f", finished[k] ? time[k] / finished[k] : 0.0);
     std::printf("\n       map rms m ");
     for (int k = 0; k < options.laps; ++k) std::printf(" %.3f", mapped[k] ? rms[k] / mapped[k] : 0.0);
+    std::printf("\n       map local ");
+    for (int k = 0; k < options.laps; ++k) std::printf(" %.3f", mapped[k] ? local[k] / mapped[k] : 0.0);
     std::printf("\n       map worst ");
     for (int k = 0; k < options.laps; ++k) std::printf(" %.2f", worst[k]);
     std::printf("\n       map moved ");
