@@ -185,7 +185,7 @@ const Renderer = (() => {
     const ctx = canvas.getContext("2d");
     const background = document.createElement("canvas");
     const layer = background.getContext("2d");
-    let cachedTrack, box, cachedView, lastVehicle, lastScan, lastCommand;
+    let cachedTrack, boxTrack, box, cachedView, lastVehicle, lastScan, lastCommand;
     return (track, car, camera, zoom, distances, command) => {
       const ratio = window.devicePixelRatio;
       const width = canvas.clientWidth, height = canvas.clientHeight;
@@ -219,7 +219,10 @@ const Renderer = (() => {
         return;
       }
       const follow = camera === "follow";
-      if (track !== cachedTrack) box = bounds(track.center);
+      if (track !== boxTrack || !box) {
+        box = bounds(track.center);
+        boxTrack = track;
+      }
       const compact = canvas.id === "minimap";
       const scale = zoom * (follow ? Math.min(width, height) / 23 :
         Math.min((width - (compact ? 16 : 46)) / (box.width + track.width + 4),
