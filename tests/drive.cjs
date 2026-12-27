@@ -9,18 +9,40 @@ const source = ["track", "physics", "lidar"].map(name =>
 ).join("\n");
 const { Track, Physics, Lidar } = vm.runInNewContext(source + "\n({ Track, Physics, Lidar })");
 const vcu = spawn(process.argv[2]);
-const replies = vcu.stdout[Symbol.asyncIterator]();
-let sequence = 0;
 
-async function exchange(distances, time = 0) {
-  vcu.stdin.write(Lidar.packet(distances, sequence, time));
-  const { value } = await replies.next();
-  const command = Lidar.decodeCommand(value);
-  assert.equal(command.sequence, sequence++);
-  return command;
+let buffer = Buffer.alloc(0);
+let waiting = null;
+vcu.stdout.on("data", chunk => {
+  buffer = Buffer.concat([buffer, chunk]);
+  if (waiting && buffer.length >= 56) {
+    const packet = buffer.subarray(0, 56);
+    buffer = buffer.subarray(56);
+    const resolve = waiting;
+    waiting = null;
+    resolve(packet);
+  }
+});
+
+let sequence = 0;
+function exchange(distances, time = 0) {
+  return new Promise(resolve => {
+    vcu.stdin.write(Lidar.packet(distances, sequence, time));
+    const finish = packet => {
+      const command = Lidar.decodeCommand(packet);
+      assert.equal(command.sequence, sequence++);
+      resolve(command);
+    };
+    if (buffer.length >= 56) {
+      const packet = buffer.subarray(0, 56);
+      buffer = buffer.subarray(56);
+      finish(packet);
+    } else {
+      waiting = finish;
+    }
+  });
 }
 
-async function lap(difficulty, seed) {
+async function runTrack(difficulty, seed, targetLaps) {
   const track = Track.generate(seed * 7777, difficulty);
   const car = Physics.spawn(track);
   let state = seed;
@@ -28,12 +50,23 @@ async function lap(difficulty, seed) {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
     return state / 4294967296;
   };
-  for (let i = 0; i < 2300 && !car.laps; i++) {
+  const lapTimes = [];
+  let completed = 0;
+  let lastLapEnd = 0;
+  for (let i = 0; i < 2300 * targetLaps && car.laps < targetLaps; i++) {
     const input = await exchange(Lidar.scan(track.cones, car, true, random), i * 50);
-    for (let step = 0; step < 6; step++) Physics.step(track, car, input, 1 / 120);
-    assert.equal(car.offTrack, false, difficulty + " " + seed);
+    for (let step = 0; step < 6; step++) {
+      Physics.step(track, car, input, 1 / 120);
+      assert.equal(car.offTrack, false, difficulty + " " + seed);
+      if (car.laps > completed) {
+        lapTimes.push(car.elapsed - lastLapEnd);
+        lastLapEnd = car.elapsed;
+        completed = car.laps;
+      }
+    }
   }
-  assert.equal(car.laps, 1, difficulty + " " + seed);
+  assert.equal(car.laps, targetLaps, difficulty + " " + seed);
+  return { length: track.length, lapTimes, peak: car.peak };
 }
 
 async function run() {
@@ -41,9 +74,22 @@ async function run() {
   assert.equal(empty.throttle, 0);
   assert.equal(empty.brake, 1);
   const count = Number(process.argv[3] || 3);
+  const targetLaps = Number(process.argv[4] || 2);
   for (const difficulty of ["easy", "medium", "hard"]) {
-    for (let seed = 1; seed <= count; seed++) await lap(difficulty, seed);
-    console.log(difficulty, count, "laps");
+    let totalLength = 0, peak = 0;
+    const totals = new Array(targetLaps).fill(0);
+    for (let seed = 1; seed <= count; seed++) {
+      const stats = await runTrack(difficulty, seed, targetLaps);
+      totalLength += stats.length;
+      peak = Math.max(peak, stats.peak);
+      for (let l = 0; l < targetLaps; l++) totals[l] += stats.lapTimes[l];
+    }
+    const summary = totals.map((t, l) => {
+      const avgTime = (t / count).toFixed(2);
+      const avgSpeed = ((totalLength / t) * 3.6).toFixed(1);
+      return `lap${l + 1}: ${avgTime}s (${avgSpeed} km/h)`;
+    }).join(" | ");
+    console.log(`${difficulty.padEnd(6)} (${count} tracks) | ${summary} | peak: ${(peak * 3.6).toFixed(1)} km/h`);
   }
 }
 

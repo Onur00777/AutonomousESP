@@ -45,7 +45,14 @@ class Driver {
         // Bound upward recovery rate so 1-frame far-gate dropouts never cause gas-brake pumping.
         filteredLimit = fminf(rawLimit, fmaxf(vehicle.speed + 1.8f, filteredLimit + 0.55f));
       }
-      chooseControl(result, steer, filteredLimit, bend, count);
+      float accelFF = 0.0f;
+      if (corridor.count >= 2) {
+        const float v0 = corridor.gates[0].speed;
+        const float v1 = corridor.gates[1].speed;
+        const float ds = fmaxf(1.5f, corridor.gates[1].station - corridor.gates[0].station);
+        if (v1 > v0) accelFF = bound((v1 * v1 - v0 * v0) / (2.0f * ds), 0.0f, 6.0f);
+      }
+      chooseControl(result, steer, filteredLimit, bend, accelFF, count);
     }
     last = result;
     return result;
@@ -193,15 +200,17 @@ class Driver {
     return {c * rel.x + s * rel.y, c * rel.y - s * rel.x};
   }
 
-  static void longitudinalControl(float target, float speed, float& throttle, float& brake) {
+  static void longitudinalControl(float target, float speed, float accelFF, float& throttle, float& brake) {
     const float pressure = 0.6125f * speed * speed;
     const float load = Vehicle::mass * 9.81f + pressure * 2.4f;
     const float resist = 1.1f * pressure + 0.015f * load;
     const float motor = fminf(3300.0f, 80000.0f * Vehicle::efficiency / fmaxf(speed, 0.1f));
-    const float hold = resist / motor;
     const float error = target - speed;
     if (error >= -0.15f) {
-      throttle = bound(hold + error * 0.9f, 0.0f, 1.0f);
+      // Torque-curve inverse feedforward (drag + rolling resistance + target acceleration).
+      const float desiredAccel = fmaxf(0.0f, error * 4.8f + (error > 0.05f ? 0.5f * accelFF : 0.0f));
+      const float desiredForce = resist + Vehicle::mass * desiredAccel;
+      throttle = bound(desiredForce / motor, 0.0f, 1.0f);
       brake = 0.0f;
     } else if (error >= -0.85f) {
       // Coasting deadband avoids brake pumping on minor horizon or noise fluctuations.
@@ -224,7 +233,7 @@ class Driver {
     return fminf(Vehicle::maxSteering, atanf(Vehicle::wheelbase * maxCurv));
   }
 
-  void chooseControl(Command& result, float steer, float limit, float bend, int count) const {
+  void chooseControl(Command& result, float steer, float limit, float bend, float accelFF, int count) const {
     const float biases[] = {0, -0.035f, 0.035f, -0.075f, 0.075f};
     float best = 1e9f;
     // Receding horizon: evaluate steering and speed candidates along the corridor.
@@ -238,7 +247,7 @@ class Driver {
         float firstThrottle = 0, firstBrake = 0, firstAngle = 0;
         for (int step = 0; step < 7; ++step) {
           float throttle = 0, brake = 0;
-          longitudinalControl(target, predicted.speed, throttle, brake);
+          longitudinalControl(target, predicted.speed, option ? 0.0f : accelFF, throttle, brake);
           float rawAngle = steer + bias;
           if (step > 0) {
             const float la = bound((3.2f + 0.28f * predicted.speed) / (1 + 4.2f * bend), 2.6f, 9.5f);
