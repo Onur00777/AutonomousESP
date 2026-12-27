@@ -11,6 +11,13 @@ inline Point difference(Point a, Point b) { return {a.x - b.x, a.y - b.y}; }
 inline float bound(float value, float lo, float hi) { return fminf(hi, fmaxf(lo, value)); }
 inline float angleDelta(float a, float b) { return atan2f(sinf(a - b), cosf(a - b)); }
 
+// Normalized actuator request, shared by the odometry, the planner and the packet encoder.
+struct Input {
+  float steering, throttle, brake;  // Steering in radians
+};
+
+constexpr Input fullBrake = {0, 0, 1};
+
 // The same EV profile as physics.js. All quantities are in SI units.
 struct Vehicle {
   static constexpr float wheelbase = 1.65f;
@@ -20,6 +27,8 @@ struct Vehicle {
 
   float speed = 0, steering = 0, yaw = 0;
   Point position = {};
+
+  void advance(const Input& input, float dt) { advance(input.steering, input.throttle, input.brake, dt); }
 
   void advance(float steer, float throttle, float brake, float dt) {
     steering += bound(steer - steering, -3.5f * dt, 3.5f * dt);

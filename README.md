@@ -54,9 +54,15 @@ esp32:esp32:esp32s3:FlashSize=8M,PSRAM=opi,PartitionScheme=default_8MB,CDCOnBoot
 
 [Corridor.h](firmware/LidarReceiver/Corridor.h) ilk turda (keşif turu) koni çiftlerini sol/sağ tutarlılığı, genişlik ve yön sürekliliği üzerinden sıralar. Sürtünme çemberi ve downforce bütçesiyle güvenli viraj giriş hızlarını geriye doğru hesaplar.
 
-[TrackMap.h](firmware/LidarReceiver/TrackMap.h) keşif turu boyunca konileri mesafe ağırlıklı global haritada biriktirir ve başlangıç bölgesine dönüldüğünde **loop closure** algılayarak biriken poz sapmasını pist boyunca düzeltir. Kapanan harita üzerinden koni duvarlarına güvenli mesafe bırakacak şekilde **minimum eğrilikli global yarış çizgisini** optimize eder; elektrik motoru güç eğrisi, aerodinamik sürüklenme, downforce ve lastik sürtünme çemberini kullanarak kapalı çevrim ileri-geri hız profilini çıkarır. İkinci turdan itibaren araç 15 m LiDAR ufkuna bağımlı kalmadan 23 m ileriye bakan global yarış çizgisini tam gaz takip eder.
+Tek bir hatalı tarama uzun ve tutarlı bir koridorun yerini alamaz. Sürücü son koridoru araçla birlikte taşır ve yeni sonuç kısaysa ya da belirgin biçimde sapıyorsa en fazla 0,5 saniye eskisini kullanır.
 
-Kontrolcü Pure Pursuit, tork eğrisi ters ileri beslemesi, trail-braking tutunma paylaşımı ve 0,7 saniye ileriye dönük kapalı çevrim maliyet değerlendirmesiyle 15 direksiyon/hız adayından en uygununu seçer. Uygun koridor bulamazsa frenler.
+[TrackMap.h](firmware/LidarReceiver/TrackMap.h) keşif turu boyunca konileri mesafe ağırlıklı global haritada biriktirir ve başlangıç bölgesine dönüldüğünde **loop closure** ile biriken poz sapmasını pist boyunca düzeltir. Koniler 3,2 m arayla tekrarlandığı için düzlükte tarama bir koni aralığı kaymış haritaya da uyar. Bu yüzden kaymış hipotezler de puanlanır ve harita yalnızca en iyisi diğerlerinden açıkça ayrıldığında kapanır. Taramalar sonradan haritayla uyuşmazsa araç harita modundan çıkıp yeniden keşfe başlar.
+
+Kapanan harita üzerinde koni duvarlarına mesafe bırakan **minimum eğrilikli yarış çizgisi** ve elektrik motoru güç eğrisi, sürüklenme, downforce ile sürtünme çemberini kullanan kapalı çevrim hız profili hesaplanır. Profil yanal tutunmanın %94'ünü, frende %91'ini kullanır.
+
+İki ayrı kontrolcü vardır. Keşif turunda Pure Pursuit ve 0,7 saniye ileriye dönük maliyet değerlendirmesi 15 direksiyon/hız adayından birini seçer. Harita kilitlendikten sonra yarış çizgisinin eğriliği ve ivmesi ileri besleme olarak uygulanır, yanal hata ve yön hatası geri beslemeyle düzeltilir. İki modda da komut, tarama anına göre değil, bağlantı gecikmesi (`linkLatency`, 35 ms) kadar ileri sarılmış araç durumuna göre hesaplanır. Uygun koridor bulunamazsa araç frenler.
+
+Sürüş kodu Arduino `loop` görevinde çalışır. Bu görevin varsayılan yığını 8 KB'tır. Harita boyutundaki geçici dizileri yerel değişken yapma, `TrackMap` içindeki `scratch` alanlarını kullan.
 
 ## LDR2 paket biçimi
 
@@ -102,4 +108,16 @@ Kapalı çevrim testi, kartta kullanılan C++ kodunu ayrı bir işlemde çalış
 ```sh
 g++ -std=c++11 -O2 tests/vcu.cpp -o vcu
 node tests/drive.cjs ./vcu
+```
+
+Test varsayılan olarak gecikmesizdir. Sırasıyla pist sayısı, tur sayısı ve 1/120 saniyelik adımlarla komut gecikmesi verilebilir. Aşağıdaki örnek 42 ms gecikmeyle 5 pistte üçer tur atar.
+
+```sh
+node tests/drive.cjs ./vcu 5 3 5
+```
+
+Yığın testi, firmware'deki hiçbir fonksiyonun 2 KB'tan fazla yerel bellek kullanmadığını denetler. PC'deki yığın çok daha büyük olduğu için sürüş testi bu hatayı yakalayamaz.
+
+```sh
+node tests/stack.cjs
 ```

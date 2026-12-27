@@ -43,6 +43,7 @@ class TrackMap {
     nodeCount = 0;
     trackLength = 0;
     lastNodeDist = -10.0f;
+    poorScans = 0;
     loopClosed = false;
   }
 
@@ -103,8 +104,50 @@ class TrackMap {
     return true;
   }
 
+  // Tracking reference at a pose: signed errors to the racing line plus curvature and speed ahead.
+  struct Reference {
+    float lateral, heading, curvature, speed, accel;
+  };
+
+  bool reference(const Pose2D& pose, float speed, Reference& out) const {
+    if (!loopClosed || nodeCount < 16) return false;
+    int seg = -1;
+    float best = 1e9f, along = 0;
+    for (int i = 0; i < nodeCount; ++i) {
+      const Point a = nodes[i].racing, b = nodes[(i + 1) % nodeCount].racing;
+      const float vx = pose.x - a.x, vy = pose.y - a.y;
+      if (vx * vx + vy * vy > 25.0f) continue;
+      const Point d = difference(b, a);
+      const float t = bound((d.x * vx + d.y * vy) / fmaxf(0.01f, d.x * d.x + d.y * d.y), 0.0f, 1.0f);
+      const float dx = vx - t * d.x, dy = vy - t * d.y;
+      if (dx * dx + dy * dy < best && fabsf(angleDelta(nodes[i].yaw, pose.yaw)) < 1.2f) {
+        best = dx * dx + dy * dy;
+        seg = i;
+        along = t;
+      }
+    }
+    if (seg < 0) return false;
+    const Point a = nodes[seg].racing, d = difference(nodes[(seg + 1) % nodeCount].racing, a);
+    const float chord = fmaxf(0.1f, length(d));
+    const float s = nodes[seg].station + along * chord;
+    const TrackNode here = sampleStation(s);
+    // The line bulges away from its chord by the arc sagitta, about 0.1 m in the tightest corners.
+    out.lateral = ((pose.y - a.y) * d.x - (pose.x - a.x) * d.y) / chord +
+                  0.5f * here.curvature * along * (1 - along) * chord * chord;
+    out.heading = angleDelta(pose.yaw, here.yaw);
+    out.curvature = sampleStation(s + 0.03f * speed).curvature;
+    const float ds = fmaxf(0.6f, 0.08f * speed);
+    const float v1 = sampleStation(s + ds).speed;
+    out.speed = here.speed;
+    out.accel = (v1 * v1 - here.speed * here.speed) / (2 * ds);
+    return fabsf(out.lateral) < 1.5f && fabsf(out.heading) < 0.6f;
+  }
+
+  // True when the scans have stopped agreeing with the map, for example after a wrong closure.
+  bool lost() const { return loopClosed && poorScans > 3; }
+
   // Refine vehicle global pose against mapped cone landmarks and propagate known Left/Right sides.
-  void localize(Pose2D& pose, float travelled, const Point* cones, int8_t* sides, int detectedCount) const {
+  void localize(Pose2D& pose, float travelled, const Point* cones, int8_t* sides, int detectedCount) {
     if (landmarkCount < 4 || detectedCount < 4) return;
     const int iters = loopClosed ? 2 : 1;
     for (int iter = 0; iter < iters; ++iter) {
@@ -113,13 +156,14 @@ class TrackMap {
       bool lmUsed[maxLandmarks] = {};
       Point sumLocal = {}, sumWorld = {};
       float weightSum = 0;
-      int matches = 0;
+      int matches = 0, eligible = 0;
 
       for (int i = 0; i < detectedCount; ++i) {
         matchLm[i] = -1;
         const Point p = cones[i];
         const float r2 = p.x * p.x + p.y * p.y;
         if (r2 > 14.2f * 14.2f) continue;
+        ++eligible;
         const Point worldPred = localToWorld(pose, p);
         float bestDist = gate;
         int best = -1;
@@ -150,6 +194,7 @@ class TrackMap {
         ++matches;
       }
 
+      if (loopClosed && iter == iters - 1) poorScans = matches * 4 < eligible * 3 ? poorScans + 1 : 0;
       if (matches < 4 || weightSum < 1e-4f) break;
       const Point meanLocal = {sumLocal.x / weightSum, sumLocal.y / weightSum};
       const Point meanWorld = {sumWorld.x / weightSum, sumWorld.y / weightSum};
@@ -183,7 +228,7 @@ class TrackMap {
 
     // Check for loop closure before inserting duplicate start-zone landmarks.
     if (travelled > 120.0f && nodeCount >= 35 && hypotf(pose.x, pose.y) < 18.0f && fabsf(pose.yaw) < 1.15f) {
-      if (tryCloseLoop(pose, travelled, cones, sides, detectedCount, corridor)) return;
+      if (tryCloseLoop(pose, travelled, cones, sides, detectedCount)) return;
     }
 
     // Stop growing raw Lap-1 buffers if closure was delayed past one full lap.
@@ -243,7 +288,14 @@ class TrackMap {
   }
 
  private:
+  // Loop closure runs on the Arduino loop task, whose default stack is only 8 KB. Keep every
+  // node-sized work buffer here: a 10 KB local array overflowed the stack and rebooted the board.
+  TrackNode scratchNodes[maxNodes];
+  Point scratchPoints[maxNodes];
+  float scratchOffset[maxNodes], scratchBound[maxNodes];
+
   float lastNodeDist = -10.0f;
+  int poorScans = 0;
 
   TrackNode sampleStation(float s) const {
     while (s >= trackLength) s -= trackLength;
@@ -361,43 +413,58 @@ class TrackMap {
     return outMatches >= 5 && outRms <= 0.32f;
   }
 
+  // Mean squared distance from detected cones to the start-zone map, saturated so that a cone
+  // without a partner counts as a full miss. Cones the first scans could not map are skipped.
+  float closureCost(const Pose2D& candidate, const Point* cones, int detectedCount) const {
+    float sum = 0;
+    int counted = 0;
+    for (int i = 0; i < detectedCount; ++i) {
+      if (cones[i].x < -1.0f || length(cones[i]) > 13.0f) continue;
+      const Point world = localToWorld(candidate, cones[i]);
+      if (world.x < 1.0f) continue;
+      float nearest = 0.36f;
+      for (int j = 0; j < landmarkCount; ++j) {
+        const Landmark& lm = landmarks[j];
+        if (lm.firstDist > 32.0f || lm.obs < 2) continue;
+        const Point d = difference(world, lm.pos);
+        nearest = fminf(nearest, d.x * d.x + d.y * d.y);
+      }
+      sum += nearest / 0.36f;
+      ++counted;
+    }
+    return counted >= 5 ? sum / counted : 1.0f;
+  }
+
   bool tryCloseLoop(Pose2D& pose, float travelled, const Point* cones,
-                    const int8_t* sides, int detectedCount, const Corridor& corridor) {
+                    const int8_t* sides, int detectedCount) {
     if (detectedCount < 5 || nodeCount < 20) return false;
 
+    // Cones repeat every ~3.2 m, so on the start straight the scan also fits one pitch ahead or behind.
+    // Score every shift and close only when the best is clearly better than its neighbours;
+    // otherwise wait a scan or two until corner cones come into range.
     Pose2D testPose = pose;
-    int finalMatches = 0;
-    float rmsError = 10.0f;
-    bool ok = runStartZoneIcp(testPose, cones, sides, detectedCount, finalMatches, rmsError);
-
-    // Also evaluate a drift-cancelled seed obtained by aligning live corridor[0] with nodes[0].
-    if (corridor.count >= 1) {
-      const TrackNode& n0 = nodes[0];
-      const Corridor::Gate& g0 = corridor.gates[0];
-      const float c0 = cosf(n0.yaw), s0 = sinf(n0.yaw);
-      const float cg = cosf(g0.yaw), sg = sinf(g0.yaw);
-      const float latOffset = -(g0.center.y * cg - g0.center.x * sg);
-      const Point rel = difference({pose.x, pose.y}, n0.center);
-      const float along = bound(rel.x * c0 + rel.y * s0, -10.0f, 7.0f);
-      Pose2D seedPose;
-      seedPose.x = n0.center.x + along * c0 - latOffset * s0;
-      seedPose.y = n0.center.y + along * s0 + latOffset * c0;
-      seedPose.yaw = angleDelta(n0.yaw - g0.yaw, 0.0f);
-      int seedMatches = 0;
-      float seedRms = 10.0f;
-      if (runStartZoneIcp(seedPose, cones, sides, detectedCount, seedMatches, seedRms)) {
-        if (!ok || seedMatches > finalMatches || (seedMatches == finalMatches && seedRms < rmsError)) {
-          testPose = seedPose;
-          finalMatches = seedMatches;
-          rmsError = seedRms;
-          ok = true;
-        }
+    float bestCost = 1e9f, secondCost = 1e9f;
+    for (int shift = -2; shift <= 2; ++shift) {
+      Pose2D candidate = pose;
+      candidate.x += 1.6f * shift * cosf(nodes[0].yaw);
+      candidate.y += 1.6f * shift * sinf(nodes[0].yaw);
+      int matches = 0;
+      float rms = 10.0f;
+      if (!runStartZoneIcp(candidate, cones, sides, detectedCount, matches, rms)) continue;
+      const float moved = hypotf(candidate.x - pose.x, candidate.y - pose.y);
+      const float cost = closureCost(candidate, cones, detectedCount) + 0.02f * moved;
+      const bool same = hypotf(candidate.x - testPose.x, candidate.y - testPose.y) < 0.8f && bestCost < 1e8f;
+      if (cost < bestCost) {
+        if (!same) secondCost = bestCost;
+        bestCost = cost;
+        testPose = candidate;
+      } else if (!same && cost < secondCost) {
+        secondCost = cost;
       }
     }
-
-    if (!ok) return false;
+    if (bestCost > 0.12f || secondCost < bestCost + 0.10f) return false;
     // Require vehicle to actually be near the start gate along the start corridor.
-    if (testPose.x < -11.0f || testPose.x > 7.5f || fabsf(testPose.y) > 3.6f || fabsf(testPose.yaw) > 0.65f) {
+    if (testPose.x < -11.0f || testPose.x > 16.0f || fabsf(testPose.y) > 9.0f || fabsf(testPose.yaw) > 1.1f) {
       return false;
     }
 
@@ -521,7 +588,7 @@ class TrackMap {
     if (targetCount < 32) targetCount = 32;
     if (targetCount > maxNodes) targetCount = maxNodes;
 
-    TrackNode uniform[maxNodes] = {};
+    TrackNode* uniform = scratchNodes;
     int seg = 0;
     for (int k = 0; k < targetCount; ++k) {
       const float s = (trackLength * k) / targetCount;
@@ -530,6 +597,7 @@ class TrackMap {
       const float segStart = nodes[seg].station;
       const float segEnd = (next == 0) ? trackLength : nodes[next].station;
       const float t = bound((s - segStart) / fmaxf(0.05f, segEnd - segStart), 0.0f, 1.0f);
+      uniform[k] = {};
       uniform[k].center = {
         nodes[seg].center.x + t * (nodes[next].center.x - nodes[seg].center.x),
         nodes[seg].center.y + t * (nodes[next].center.y - nodes[seg].center.y)
@@ -539,7 +607,7 @@ class TrackMap {
 
     // Two gentle Laplacian passes remove discrete cone quantization ripple on the centerline.
     for (int pass = 0; pass < 2; ++pass) {
-      Point smoothed[maxNodes];
+      Point* smoothed = scratchPoints;
       for (int i = 0; i < targetCount; ++i) {
         const Point prev = uniform[(i + targetCount - 1) % targetCount].center;
         const Point curr = uniform[i].center;
@@ -557,6 +625,9 @@ class TrackMap {
       const Point prev = uniform[(i + nodeCount - 1) % nodeCount].center;
       const Point next = uniform[(i + 1) % nodeCount].center;
       nodes[i].yaw = atan2f(next.y - prev.y, next.x - prev.x);
+      const Point in = difference(nodes[i].center, prev), out = difference(next, nodes[i].center);
+      nodes[i].curvature = 2.0f * (in.x * out.y - in.y * out.x) /
+                           fmaxf(0.1f, length(in) * length(out) * length(difference(next, prev)));
       nodes[i].racing = nodes[i].center;
       nodes[i].station = trackLength;
       trackLength += length(difference(uniform[(i + 1) % nodeCount].center, uniform[i].center));
@@ -566,31 +637,33 @@ class TrackMap {
   // Iterative minimum-curvature racing line optimization within safe cone clearance bounds.
   void computeRacingLine() {
     if (nodeCount < 16) return;
-    float offset[maxNodes] = {};
-    float maxOff[maxNodes] = {};
-    Point normal[maxNodes] = {};
+    float* offset = scratchOffset;
+    float* maxOff = scratchBound;
+    Point* normal = scratchPoints;
     for (int i = 0; i < nodeCount; ++i) {
       normal[i] = {-sinf(nodes[i].yaw), cosf(nodes[i].yaw)};
-      // Keep >= 1.25 m clearance to cone walls so high-speed tracking stays well inside track limits.
-      maxOff[i] = bound(nodes[i].halfWidth - 1.25f, 0.20f, 1.15f);
+      offset[i] = 0;
+      // Body half width, cone radius and tracking reserve, plus nose overhang in tight corners.
+      maxOff[i] = bound(nodes[i].halfWidth - 1.30f - 1.2f * fabsf(nodes[i].curvature), 0.15f, 1.6f);
       nodes[i].racing = nodes[i].center;
     }
 
-    for (int iter = 0; iter < 85; ++iter) {
-      for (int i = 0; i < nodeCount; ++i) {
-        const Point pPrev1 = nodes[(i + nodeCount - 1) % nodeCount].racing;
-        const Point pNext1 = nodes[(i + 1) % nodeCount].racing;
-        const Point pPrev2 = nodes[(i + nodeCount - 2) % nodeCount].racing;
-        const Point pNext2 = nodes[(i + 2) % nodeCount].racing;
-        const Point target = {
-          0.38f * (pPrev1.x + pNext1.x) + 0.12f * (pPrev2.x + pNext2.x),
-          0.38f * (pPrev1.y + pNext1.y) + 0.12f * (pPrev2.y + pNext2.y)
-        };
-        const Point diff = difference(target, nodes[i].center);
-        const float desired = diff.x * normal[i].x + diff.y * normal[i].y;
-        offset[i] = bound(0.45f * offset[i] + 0.55f * desired, -maxOff[i], maxOff[i]);
-        nodes[i].racing = {nodes[i].center.x + normal[i].x * offset[i],
-                           nodes[i].center.y + normal[i].y * offset[i]};
+    // Minimum curvature: projected over-relaxation on squared second differences. Coarse strides
+    // first, so long corners converge in few sweeps.
+    for (int stride = 4; stride >= 1; stride /= 2) {
+      for (int sweep = 0; sweep < 60; ++sweep) {
+        for (int i = 0; i < nodeCount; ++i) {
+          const Point p1 = nodes[(i + nodeCount - stride) % nodeCount].racing;
+          const Point n1 = nodes[(i + stride) % nodeCount].racing;
+          const Point p2 = nodes[(i + nodeCount - 2 * stride) % nodeCount].racing;
+          const Point n2 = nodes[(i + 2 * stride) % nodeCount].racing;
+          const float dx = (4 * (p1.x + n1.x) - (p2.x + n2.x)) / 6 - nodes[i].center.x;
+          const float dy = (4 * (p1.y + n1.y) - (p2.y + n2.y)) / 6 - nodes[i].center.y;
+          const float desired = dx * normal[i].x + dy * normal[i].y;
+          offset[i] = bound(offset[i] + 1.3f * (desired - offset[i]), -maxOff[i], maxOff[i]);
+          nodes[i].racing = {nodes[i].center.x + normal[i].x * offset[i],
+                             nodes[i].center.y + normal[i].y * offset[i]};
+        }
       }
     }
 
@@ -613,15 +686,16 @@ class TrackMap {
   // Closed-loop forward-backward velocity profile using EV power curve, aero drag/downforce, and friction circle.
   void computeSpeedProfile() {
     if (nodeCount < 16) return;
-    constexpr float topSpeed = 40.0f;      // 144 km/h safety ceiling
-    constexpr float baseLatGrip = 12.2f;   // ~86% of static 1.45g lateral grip
-    constexpr float aeroLatFactor = 0.0058f;
+    constexpr float topSpeed = 45.0f;      // Above the drag-limited speed on these tracks
+    constexpr float share = 0.94f;         // Lateral grip used in corners
+    constexpr float baseLatGrip = share * 1.45f * 9.81f;
+    constexpr float aeroLatFactor = share * 1.45f * 0.6125f * 2.4f / Vehicle::mass;
 
     for (int i = 0; i < nodeCount; ++i) {
       const float kPrev = fabsf(nodes[(i + nodeCount - 1) % nodeCount].curvature);
       const float kCurr = fabsf(nodes[i].curvature);
       const float kNext = fabsf(nodes[(i + 1) % nodeCount].curvature);
-      const float effK = fmaxf(0.0f, fmaxf(kCurr, 0.88f * fmaxf(kPrev, kNext)) - 0.004f);
+      const float effK = fmaxf(0.0f, fmaxf(kCurr, 0.88f * fmaxf(kPrev, kNext)) - 0.002f);
       if (effK <= aeroLatFactor + 1e-4f) {
         nodes[i].speed = topSpeed;
       } else {
@@ -638,8 +712,8 @@ class TrackMap {
         const float pressure = 0.6125f * v * v;
         const float load = Vehicle::mass * 9.81f + pressure * 2.4f;
         const float resist = 1.1f * pressure + 0.015f * load;
-        const float grip = 0.90f * 1.45f * load;
-        const float latForce = fminf(0.94f * grip, Vehicle::mass * v * v * fabsf(nodes[i].curvature));
+        const float grip = 0.97f * 1.45f * load;
+        const float latForce = fminf(0.99f * grip, Vehicle::mass * v * v * fabsf(nodes[i].curvature));
         const float availForce = sqrtf(fmaxf(0.0f, grip * grip - latForce * latForce));
         const float motorForce = fminf(3300.0f, 80000.0f * Vehicle::efficiency / fmaxf(v, 1.0f));
         const float netAccel = fmaxf(0.0f, (fminf(motorForce, availForce) - resist) / Vehicle::mass);
@@ -657,9 +731,9 @@ class TrackMap {
         const float pressure = 0.6125f * v * v;
         const float load = Vehicle::mass * 9.81f + pressure * 2.4f;
         const float resist = 1.1f * pressure + 0.015f * load;
-        const float grip = 0.78f * 1.45f * load;
+        const float grip = 0.91f * 1.45f * load;
         const float maxK = fmaxf(fabsf(nodes[prev].curvature), fabsf(nodes[i].curvature));
-        const float latForce = fminf(0.92f * grip, Vehicle::mass * v * v * maxK);
+        const float latForce = fminf(0.98f * grip, Vehicle::mass * v * v * maxK);
         const float brakeForce = sqrtf(fmaxf(0.0f, grip * grip - latForce * latForce)) + 0.7f * resist;
         const float decel = brakeForce / Vehicle::mass;
         const float vPrev = sqrtf(v * v + 2.0f * decel * ds);

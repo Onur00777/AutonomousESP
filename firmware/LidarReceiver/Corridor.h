@@ -14,10 +14,57 @@ struct Corridor {
   float speed = 0;
   float observedWidth = 4.5f;
 
-  void build(const Point* cones, int size, int8_t* sides = nullptr) {
+  // Express the gates in a frame moved by the given displacement and drop the ones already passed.
+  void transport(Point moved, float turned) {
+    const float c = cosf(turned), s = sinf(turned);
+    const auto local = [&](Point p) -> Point {
+      const Point d = difference(p, moved);
+      return {c * d.x + s * d.y, c * d.y - s * d.x};
+    };
+    int kept = 0;
+    float station = 0;
+    Point previous = {};
+    for (int i = 0; i < count; ++i) {
+      Gate g = gates[i];
+      g.center = local(g.center);
+      g.line = local(g.line);
+      g.leftCone = local(g.leftCone);
+      g.rightCone = local(g.rightCone);
+      g.yaw = angleDelta(g.yaw, turned);
+      if (!kept && g.center.x * cosf(g.yaw) + g.center.y * sinf(g.yaw) < 0.4f) continue;
+      station += length(difference(g.center, previous));
+      previous = g.center;
+      g.station = station;
+      gates[kept++] = g;
+    }
+    count = kept;
+  }
+
+  // Largest distance from this corridor's centre points to the other's centre line, over their overlap.
+  float deviation(const Corridor& other) const {
+    if (!other.count) return 0;
+    float worst = 0;
+    for (int i = 0; i < count && gates[i].station < other.gates[other.count - 1].station; ++i) {
+      float nearest = 1e9f;
+      Point a = {};
+      for (int j = 0; j < other.count; ++j) {
+        const Point b = other.gates[j].center, d = difference(b, a), v = difference(gates[i].center, a);
+        const float t = bound((d.x * v.x + d.y * v.y) / fmaxf(0.01f, d.x * d.x + d.y * d.y), 0, 1);
+        nearest = fminf(nearest, hypotf(v.x - t * d.x, v.y - t * d.y));
+        a = b;
+      }
+      worst = fmaxf(worst, nearest);
+    }
+    return worst;
+  }
+
+  void replan(const Point* cones, int size) { plan(cones, size, 0); }
+
+  void build(const Point* cones, int size, int8_t* sides = nullptr, const Corridor* prior = nullptr,
+             float startHeading = 0) {
     count = 0;
     Point origin = {};
-    float heading = 0, width = observedWidth, station = 0;
+    float heading = startHeading, width = observedWidth, station = 0;
     uint64_t used = 0;
     while (count < capacity) {
       const float c = cosf(heading), s = sinf(heading);
@@ -49,8 +96,13 @@ struct Corridor {
           const float alignment = fabsf(angleDelta(atan2f(mid.y, mid.x), heading + turn / 2));
           if (count && alignment > 0.40f) continue;
           const float sideBonus = sides ? (0.2f * (sides[a] < 0) + 0.2f * (sides[b] > 0)) : 0.0f;
+          float priorBonus = 0;
+          for (int g = 0; prior && g < prior->count; ++g) {
+            const Point center = {origin.x + mid.x, origin.y + mid.y};
+            if (length(difference(center, prior->gates[g].center)) < 0.7f) priorBonus = 2.0f;
+          }
           const float score = gap + 4 * fabsf(turn) + 3 * fabsf(spanLength - width)
-                            + fabsf(side) + (count ? 5 * alignment : 0) - sideBonus;
+                            + fabsf(side) + (count ? 5 * alignment : 0) - sideBonus - priorBonus;
           if (score < best) {
             best = score;
             candidate = {{origin.x + mid.x, origin.y + mid.y}, {}, cones[a], cones[b],
@@ -74,21 +126,6 @@ struct Corridor {
     }
     if (count >= 2) observedWidth = width;
     plan(cones, size, used);
-  }
-
-  Point aim(float lookahead) const {
-    Point start = {};
-    for (int i = 0; i < count; ++i) {
-      const Point end = gates[i].line;
-      const Point delta = difference(end, start);
-      const float distance = length(delta);
-      if (distance >= lookahead && distance > 0) {
-        return {start.x + delta.x * lookahead / distance, start.y + delta.y * lookahead / distance};
-      }
-      start = end;
-      lookahead -= distance;
-    }
-    return start;
   }
 
  private:

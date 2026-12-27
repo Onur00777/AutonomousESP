@@ -42,6 +42,9 @@ function exchange(distances, time = 0) {
   });
 }
 
+// Physics steps (1/120 s) between a scan and its command taking effect: planning, USB and browser frames.
+const delay = Number(process.argv[5] || 0);
+
 async function runTrack(difficulty, seed, targetLaps) {
   const track = Track.generate(seed * 7777, difficulty);
   const car = Physics.spawn(track);
@@ -54,11 +57,15 @@ async function runTrack(difficulty, seed, targetLaps) {
   let completed = 0;
   let lastLapEnd = 0;
   let mapped = false;
+  let active = { steering: 0, throttle: 0, brake: 1 };
+  const pending = [];
   for (let i = 0; i < 2300 * targetLaps && car.laps < targetLaps; i++) {
     const input = await exchange(Lidar.scan(track.cones, car, true, random), i * 50);
     if (input.mapped) mapped = true;
+    pending.push({ at: i * 6 + delay, input });
     for (let step = 0; step < 6; step++) {
-      Physics.step(track, car, input, 1 / 120);
+      while (pending.length && pending[0].at <= i * 6 + step) active = pending.shift().input;
+      Physics.step(track, car, active, 1 / 120);
       assert.equal(car.offTrack, false, difficulty + " " + seed);
       if (car.laps > completed) {
         lapTimes.push(car.elapsed - lastLapEnd);

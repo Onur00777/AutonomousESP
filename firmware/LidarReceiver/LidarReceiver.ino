@@ -1,5 +1,8 @@
 #include "ControlPacket.h"
 
+// Headroom over the 8 KB default. Large buffers still belong in static storage, see tests/stack.cjs.
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);
+
 LidarDecoder decoder;
 LidarScan scan;
 Driver driver;

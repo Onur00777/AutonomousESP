@@ -21,18 +21,33 @@ class Driver {
     const int hits = cluster(scan);
     bool sessionReset = false;
     const int count = odometry.update(scan.milliseconds, cones, coneSides, hits,
-                                      last.steering, last.throttle, last.brake, sessionReset);
+                                      older, latest, linkLatency, sessionReset);
     if (sessionReset) {
+      older = latest = fullBrake;
       corridor.observedWidth = 4.5f;
       filteredLimit = 0;
       trackMap.reset();
     }
     trackMap.localize(odometry.pose, odometry.distance, cones, coneSides, hits);
+    if (trackMap.lost()) {
+      trackMap.reset();
+      odometry.rebase();
+    }
     const Vehicle& vehicle = odometry.vehicle;
-    corridor.build(cones, count, coneSides);
+    // The reply takes effect one link latency after the scan, so plan from where the car will be then.
+    ahead = vehicle;
+    ahead.position = {};
+    ahead.yaw = 0;
+    for (int i = 0; i < 4; ++i) ahead.advance(latest, linkLatency / 4);
+    findCorridor(count, sessionReset);
     odometry.updateSides(coneSides, count);
     trackMap.update(odometry.pose, odometry.distance, cones, coneSides, hits, corridor);
-    const bool attackMode = trackMap.loopClosed &&
+    TrackMap::Reference reference;
+    const Pose2D& pose = odometry.pose;
+    const float c = cosf(pose.yaw), s = sinf(pose.yaw);
+    const Pose2D aheadPose = {pose.x + c * ahead.position.x - s * ahead.position.y,
+                              pose.y + s * ahead.position.x + c * ahead.position.y, pose.yaw + ahead.yaw};
+    const bool attackMode = trackMap.reference(aheadPose, ahead.speed, reference) &&
                             trackMap.extractCorridor(odometry.pose, vehicle.speed, corridor);
     Command result = {};
     result.cones = uint16_t(hits) | (attackMode ? 0x8000u : 0u);
@@ -41,44 +56,132 @@ class Driver {
     for (int i = 0; i < corridor.count; ++i) result.line[i] = corridor.gates[i].line;
     if (corridor.count) {
       const float bend = fabsf(corridor.gates[0].bend);
-      const float maxLa = attackMode ? 14.5f : 9.5f;
-      const float laScale = attackMode ? 0.34f : 0.28f;
-      const float lookahead = bound((3.0f + laScale * vehicle.speed) / (1 + 4.0f * bend), 2.5f, maxLa);
-      result.target = corridor.aim(lookahead);
-      const Point goal = result.target;
-      const float curvature = 2 * goal.y / fmaxf(1, goal.x * goal.x + goal.y * goal.y);
-      const float steer = atanf(Vehicle::wheelbase * curvature);
-      const float effCurv = fmaxf(0.0f, fabsf(curvature) - 0.012f);
-      const float latGrip = (attackMode ? 13.0f : 12.6f) + 0.0058f * vehicle.speed * vehicle.speed;
-      const float curveCap = effCurv > 1e-4f ? sqrtf(latGrip / effCurv) : 60.0f;
-      const float rawLimit = fminf(corridor.speed, curveCap);
-      if (attackMode || filteredLimit <= 0.1f || rawLimit <= filteredLimit) {
-        filteredLimit = rawLimit;
+      const float reach = attackMode ? bound(3.0f + 0.34f * vehicle.speed, 2.5f, 14.5f) : lookahead(ahead.speed, bend);
+      const Point goal = aimFromPose(ahead.position, ahead.yaw, reach);
+      result.target = {ahead.position.x + goal.x * cosf(ahead.yaw) - goal.y * sinf(ahead.yaw),
+                       ahead.position.y + goal.x * sinf(ahead.yaw) + goal.y * cosf(ahead.yaw)};
+      if (attackMode) {
+        filteredLimit = 0;
+        followLine(result, reference);
       } else {
-        // Bound upward recovery rate on Lap 1 so 1-frame far-gate dropouts never cause gas-brake pumping.
-        filteredLimit = fminf(rawLimit, fmaxf(vehicle.speed + 1.8f, filteredLimit + 0.55f));
+        explore(result, goal, bend, count);
       }
-      float accelFF = 0.0f;
-      if (corridor.count >= 2) {
-        const float v0 = corridor.gates[0].speed;
-        const float v1 = corridor.gates[1].speed;
-        const float ds = fmaxf(1.5f, corridor.gates[1].station - corridor.gates[0].station);
-        if (v1 > v0) accelFF = bound((v1 * v1 - v0 * v0) / (2.0f * ds), 0.0f, 9.0f);
-      }
-      chooseControl(result, steer, filteredLimit, bend, accelFF, count, attackMode);
     }
-    last = result;
+    older = latest;
+    latest = {result.steering * 0.001f * Vehicle::maxSteering, result.throttle * 0.001f, result.brake * 0.001f};
     return result;
   }
 
+  const TrackMap& map() const { return trackMap; }
+  const Odometry& motion() const { return odometry; }
+
  private:
+  // Scan transmission, planning, USB and one browser frame. Tested against 0-67 ms.
+  static constexpr float linkLatency = 0.035f;
+
   Point cones[Odometry::maxCones];
   int8_t coneSides[Odometry::maxCones] = {};
   float filteredLimit = 0;
   Odometry odometry;
   TrackMap trackMap;
-  Command last = {};
-  Corridor corridor;
+  Input older = fullBrake, latest = fullBrake;  // Replies to the two previous scans
+  Vehicle ahead;  // Predicted state when the next reply takes effect, in the scan frame
+  Corridor corridor, remembered;
+  int rememberedAge = 0;
+  Pose2D lastPose = {};
+
+  static float lookahead(float speed, float bend) {
+    return bound((3.0f + 0.28f * speed) / (1 + 4.0f * bend), 2.5f, 9.5f);
+  }
+
+  // Discovery lap: drive the locally visible corridor.
+  void explore(Command& result, Point goal, float bend, int count) {
+    const float curvature = 2 * goal.y / fmaxf(1, goal.x * goal.x + goal.y * goal.y);
+    const float effCurv = fmaxf(0.0f, fabsf(curvature) - 0.012f);
+    const float latGrip = 12.6f + 0.0058f * ahead.speed * ahead.speed;
+    const float curveCap = effCurv > 1e-4f ? sqrtf(latGrip / effCurv) : 60.0f;
+    const float rawLimit = fminf(corridor.speed, curveCap);
+    if (filteredLimit <= 0.1f || rawLimit <= filteredLimit) {
+      filteredLimit = rawLimit;
+    } else {
+      // Bound the upward recovery rate so one-frame far-gate dropouts never cause gas-brake pumping.
+      filteredLimit = fminf(rawLimit, fmaxf(ahead.speed + 1.8f, filteredLimit + 0.55f));
+    }
+    float accelFF = 0.0f;
+    if (corridor.count >= 2) {
+      const float v0 = corridor.gates[0].speed;
+      const float v1 = corridor.gates[1].speed;
+      const float ds = fmaxf(1.5f, corridor.gates[1].station - corridor.gates[0].station);
+      if (v1 > v0) accelFF = bound((v1 * v1 - v0 * v0) / (2.0f * ds), 0.0f, 9.0f);
+    }
+    chooseControl(result, atanf(Vehicle::wheelbase * curvature), filteredLimit, bend, accelFF, count);
+  }
+
+  // Pick the corridor from this scan, but do not let one bad scan replace a longer consistent one.
+  void findCorridor(int count, bool sessionReset) {
+    const Pose2D& pose = odometry.pose;
+    if (sessionReset || !pose.x) {
+      remembered.count = rememberedAge = 0;
+    } else {
+      const float c = cosf(lastPose.yaw), s = sinf(lastPose.yaw);
+      const float dx = pose.x - lastPose.x, dy = pose.y - lastPose.y;
+      remembered.transport({c * dx + s * dy, c * dy - s * dx}, angleDelta(pose.yaw, lastPose.yaw));
+    }
+    lastPose = pose;
+
+    corridor.build(cones, count, coneSides, &remembered);
+    if (remembered.count) {
+      const float seen = corridor.count ? corridor.gates[corridor.count - 1].station : 0;
+      const float known = remembered.gates[remembered.count - 1].station;
+      const bool shorter = seen < 7.0f && seen < known - 3.0f;
+      if (rememberedAge < 10 && (shorter || corridor.deviation(remembered) > 1.2f)) {
+        ++rememberedAge;
+        const float width = corridor.observedWidth;
+        corridor = remembered;
+        corridor.observedWidth = width;
+        corridor.replan(cones, count);
+        return;
+      }
+    }
+    if (!corridor.count) {
+      // A wrong left/right label can hide the only corridor. Relabel from geometry alone.
+      memset(coneSides, 0, sizeof(coneSides));
+      corridor.build(cones, count, coneSides);
+      // Still nothing: the car may be pointing across the track. Search along other headings too.
+      const float headings[] = {0.4f, -0.4f, 0.8f, -0.8f};
+      for (int i = 0; i < 4 && !corridor.count; ++i) {
+        memset(coneSides, 0, sizeof(coneSides));
+        corridor.build(cones, count, coneSides, nullptr, headings[i]);
+      }
+    }
+    remembered = corridor;
+    rememberedAge = 0;
+  }
+
+  // Curvature feedforward with critically damped error feedback, plus feedforward of the profile's
+  // acceleration. The map profile already accounts for motor power, drag, downforce and grip.
+  void followLine(Command& result, const TrackMap::Reference& ref) const {
+    const float v = ahead.speed;
+    const float reach = 2.2f + 0.11f * v;
+    const float curvature = ref.curvature - ref.lateral / (reach * reach) - 1.8f * sinf(ref.heading) / reach;
+
+    // Slow down while far from the line: the profile is only valid on it.
+    const float target = ref.speed * (1 - 0.25f * bound(fabsf(ref.lateral) - 0.35f, 0.0f, 1.0f));
+    const float pressure = 0.6125f * v * v;
+    const float load = Vehicle::mass * 9.81f + 2.4f * pressure;
+    const float resist = 1.1f * pressure + 0.015f * load;
+    const float motor = fminf(3300.0f, 80000.0f * Vehicle::efficiency / fmaxf(v, 0.1f));
+    const float force = Vehicle::mass * (ref.accel + 4.0f * (target - v)) + resist;
+    const float throttle = bound(force / motor, 0.0f, 1.0f);
+    const float brake = force < -60.0f ? bound(-force / (1.45f * load), 0.0f, 1.0f) : 0.0f;
+    const float maxSteer = v < 2.5f ? Vehicle::maxSteering
+                                    : fminf(Vehicle::maxSteering, atanf(Vehicle::wheelbase * 0.985f * 1.45f * load / (Vehicle::mass * v * v)));
+    const float angle = bound(atanf(Vehicle::wheelbase * curvature), -maxSteer, maxSteer);
+    result.steering = lroundf(1000 * angle / Vehicle::maxSteering);
+    result.throttle = lroundf(1000 * throttle);
+    result.brake = lroundf(1000 * brake);
+    result.targetSpeed = target;
+  }
 
   float trackingError(Point p) const {
     Point start = {};
@@ -172,26 +275,22 @@ class Driver {
     const float pressure = 0.6125f * speed * speed;
     const float load = Vehicle::mass * 9.81f + pressure * 2.4f;
     const float maxLatAccel = 1.45f * load / Vehicle::mass;
-    // 91% lateral grip keeps nearly full turn rate while unlocking ~41% of tire grip for trail-braking.
-    const float latShare = brake > 0.05f ? (1.0f - 0.09f * fminf(1.0f, brake * 1.2f)) : 0.99f;
+    // Giving up 30% of the lateral grip frees about 70% of the tire for braking.
+    const float latShare = brake > 0.05f ? (1.0f - 0.3f * fminf(1.0f, brake * 1.2f)) : 0.98f;
     const float maxCurv = (latShare * maxLatAccel) / (speed * speed);
     return fminf(Vehicle::maxSteering, atanf(Vehicle::wheelbase * maxCurv));
   }
 
   void chooseControl(Command& result, float steer, float limit, float bend,
-                     float accelFF, int count, bool attackMode) const {
+                     float accelFF, int count) const {
     const float biases[] = {0, -0.035f, 0.035f, -0.075f, 0.075f};
-    const float bodyHalfWidth = attackMode ? 0.86f : 1.12f;
-    const float maxLa = attackMode ? 14.5f : 9.5f;
-    const float laScale = attackMode ? 0.34f : 0.28f;
+    constexpr float bodyHalfWidth = 1.12f;
     float best = 1e9f;
     // Receding horizon: evaluate steering and speed candidates along the corridor.
     for (float bias : biases) {
       for (int option = 0; option < 3; ++option) {
         const float target = fmaxf(2.5f, limit - option * 1.5f);
-        Vehicle predicted = odometry.vehicle;
-        predicted.position = {};
-        predicted.yaw = 0;
+        Vehicle predicted = ahead;
         float cost = 12 * bias * bias + 1.1f * option;
         float firstThrottle = 0, firstBrake = 0, firstAngle = 0;
         for (int step = 0; step < 7; ++step) {
@@ -199,8 +298,7 @@ class Driver {
           longitudinalControl(target, predicted.speed, option ? 0.0f : accelFF, throttle, brake);
           float rawAngle = steer + bias;
           if (step > 0) {
-            const float la = bound((3.0f + laScale * predicted.speed) / (1 + 4.0f * bend), 2.5f, maxLa);
-            const Point goal = aimFromPose(predicted.position, predicted.yaw, la);
+            const Point goal = aimFromPose(predicted.position, predicted.yaw, lookahead(predicted.speed, bend));
             const float curv = 2 * goal.y / fmaxf(1.0f, goal.x * goal.x + goal.y * goal.y);
             const float decay = step < 3 ? 0.7f : 0.3f;
             rawAngle = atanf(Vehicle::wheelbase * curv) + bias * decay;

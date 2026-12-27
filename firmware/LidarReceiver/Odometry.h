@@ -11,7 +11,7 @@ struct TrackedCone {
 };
 
 struct Pose2D {
-  float x = 0, y = 0, yaw = 0;
+  float x, y, yaw;
 };
 
 class Odometry {
@@ -19,7 +19,7 @@ class Odometry {
   static constexpr int maxCones = 64;
 
   Vehicle vehicle;
-  Pose2D pose;
+  Pose2D pose = {};
   float distance = 0;
 
   void reset() {
@@ -31,9 +31,15 @@ class Odometry {
     initialized = false;
   }
 
+  // Restart mapping from the current position without losing speed or tracked cones.
+  void rebase() {
+    pose = {};
+    distance = 0;
+  }
+
   // Updates vehicle speed, global 2D pose, propagates Left/Right cone labels, and retains occluded cones.
   int update(uint32_t time, Point (&cones)[maxCones], int8_t (&sides)[maxCones], int detectedCount,
-             int16_t lastSteer, uint16_t lastThrottle, uint16_t lastBrake, bool& sessionReset) {
+             const Input& older, const Input& latest, float latency, bool& sessionReset) {
     sessionReset = false;
     memset(sides, 0, sizeof(sides));
     uint8_t nextAge[maxCones] = {};
@@ -61,11 +67,9 @@ class Odometry {
       const int substeps = dt > 0.06f ? int(fminf(96.0f, ceilf(dt / 0.01f))) : 6;
       const float subDt = dt / substeps;
       for (int i = 0; i < substeps; ++i) {
-        const bool timedOut = (i * subDt) >= 0.20f;
-        const float st = timedOut ? 0.0f : (lastSteer * 0.001f * Vehicle::maxSteering);
-        const float th = timedOut ? 0.0f : (lastThrottle * 0.001f);
-        const float br = timedOut ? 1.0f : (lastBrake * 0.001f);
-        vehicle.advance(st, th, br, subDt);
+        // The reply to the previous scan only reached the car after the link latency.
+        const float elapsed = (i + 0.5f) * subDt;
+        vehicle.advance(elapsed >= 0.20f ? fullBrake : (elapsed < latency ? older : latest), subDt);
       }
       const float predictedSpeed = vehicle.speed;
       Point relPos = vehicle.position;
