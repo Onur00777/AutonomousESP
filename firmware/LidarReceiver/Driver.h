@@ -174,8 +174,12 @@ class Driver {
     const float force = Vehicle::mass * (ref.accel + 4.0f * (target - v)) + resist;
     const float throttle = bound(force / motor, 0.0f, 1.0f);
     const float brake = force < -60.0f ? bound(-force / (1.45f * load), 0.0f, 1.0f) : 0.0f;
+    // Steering at the grip limit leaves nothing for the brakes: the car then holds its speed through the
+    // corner and runs wide. Reserve the share of the friction circle that the requested braking needs.
+    const float braking = fminf(brake, 0.6f);
+    const float lateralGrip = 0.985f * 1.45f * load * sqrtf(1 - braking * braking);
     const float maxSteer = v < 2.5f ? Vehicle::maxSteering
-                                    : fminf(Vehicle::maxSteering, atanf(Vehicle::wheelbase * 0.985f * 1.45f * load / (Vehicle::mass * v * v)));
+                                    : fminf(Vehicle::maxSteering, atanf(Vehicle::wheelbase * lateralGrip / (Vehicle::mass * v * v)));
     const float angle = bound(atanf(Vehicle::wheelbase * curvature), -maxSteer, maxSteer);
     result.steering = lroundf(1000 * angle / Vehicle::maxSteering);
     result.throttle = lroundf(1000 * throttle);
