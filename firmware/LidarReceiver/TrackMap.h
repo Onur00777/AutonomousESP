@@ -182,9 +182,12 @@ class TrackMap {
     if (loopClosed) return;
 
     // Check for loop closure before inserting duplicate start-zone landmarks.
-    if (travelled > 120.0f && nodeCount >= 40 && hypotf(pose.x, pose.y) < 12.0f && fabsf(pose.yaw) < 0.9f) {
-      if (tryCloseLoop(pose, travelled, cones, sides, detectedCount)) return;
+    if (travelled > 120.0f && nodeCount >= 35 && hypotf(pose.x, pose.y) < 18.0f && fabsf(pose.yaw) < 1.15f) {
+      if (tryCloseLoop(pose, travelled, cones, sides, detectedCount, corridor)) return;
     }
+
+    // Stop growing raw Lap-1 buffers if closure was delayed past one full lap.
+    if (nodeCount >= maxNodes - 2 || landmarkCount >= maxLandmarks - 4) return;
 
     // Fuse current detected cones into global landmark table.
     for (int i = 0; i < detectedCount; ++i) {
@@ -284,16 +287,12 @@ class TrackMap {
     }
   }
 
-  bool tryCloseLoop(Pose2D& pose, float travelled, const Point* cones,
-                    const int8_t* sides, int detectedCount) {
-    if (detectedCount < 6) return false;
-    Pose2D testPose = pose;
-    int finalMatches = 0;
-    float rmsError = 10.0f;
-
-    // 3-iteration coarse-to-fine ICP against start-zone landmarks (firstDist < 30 m).
-    const float gates[3] = {1.9f, 1.05f, 0.58f};
-    for (int iter = 0; iter < 3; ++iter) {
+  bool runStartZoneIcp(Pose2D& candidate, const Point* cones, const int8_t* sides,
+                       int detectedCount, int& outMatches, float& outRms) const {
+    const float gates[4] = {2.4f, 1.45f, 0.85f, 0.55f};
+    outMatches = 0;
+    outRms = 10.0f;
+    for (int iter = 0; iter < 4; ++iter) {
       int matchLm[Odometry::maxCones];
       bool lmUsed[maxLandmarks] = {};
       Point sumLocal = {}, sumWorld = {};
@@ -303,13 +302,13 @@ class TrackMap {
       for (int i = 0; i < detectedCount; ++i) {
         matchLm[i] = -1;
         const Point p = cones[i];
-        if (p.x < -1.0f || length(p) > 14.2f) continue;
-        const Point worldPred = localToWorld(testPose, p);
+        if (p.x < -1.0f || length(p) > 14.4f) continue;
+        const Point worldPred = localToWorld(candidate, p);
         float bestDist = gates[iter];
         int best = -1;
         for (int j = 0; j < landmarkCount; ++j) {
           const Landmark& lm = landmarks[j];
-          if (lmUsed[j] || lm.firstDist > 30.0f || lm.obs < 2) continue;
+          if (lmUsed[j] || lm.firstDist > 32.0f || lm.obs < 2) continue;
           const int8_t lmSide = lm.side();
           if (sides[i] && lmSide && sides[i] != lmSide) continue;
           const float d = length(difference(worldPred, lm.pos));
@@ -330,7 +329,7 @@ class TrackMap {
         ++matches;
       }
 
-      if (matches < 6 || weightSum < 1e-4f) return false;
+      if (matches < 5 || weightSum < 1e-4f) return false;
       const Point meanLocal = {sumLocal.x / weightSum, sumLocal.y / weightSum};
       const Point meanWorld = {sumWorld.x / weightSum, sumWorld.y / weightSum};
       float dot = 0, cross = 0;
@@ -344,25 +343,61 @@ class TrackMap {
         dot += w * (lx * wx + ly * wy);
         cross += w * (lx * wy - ly * wx);
       }
-      testPose.yaw = atan2f(cross, dot);
-      const float cy = cosf(testPose.yaw), sy = sinf(testPose.yaw);
-      testPose.x = meanWorld.x - (cy * meanLocal.x - sy * meanLocal.y);
-      testPose.y = meanWorld.y - (sy * meanLocal.x + cy * meanLocal.y);
+      candidate.yaw = atan2f(cross, dot);
+      const float cy = cosf(candidate.yaw), sy = sinf(candidate.yaw);
+      candidate.x = meanWorld.x - (cy * meanLocal.x - sy * meanLocal.y);
+      candidate.y = meanWorld.y - (sy * meanLocal.x + cy * meanLocal.y);
 
       float err2 = 0;
       for (int i = 0; i < detectedCount; ++i) {
         const int j = matchLm[i];
         if (j < 0) continue;
-        const Point d = difference(localToWorld(testPose, cones[i]), landmarks[j].pos);
+        const Point d = difference(localToWorld(candidate, cones[i]), landmarks[j].pos);
         err2 += d.x * d.x + d.y * d.y;
       }
-      finalMatches = matches;
-      rmsError = sqrtf(err2 / matches);
+      outMatches = matches;
+      outRms = sqrtf(err2 / matches);
+    }
+    return outMatches >= 5 && outRms <= 0.32f;
+  }
+
+  bool tryCloseLoop(Pose2D& pose, float travelled, const Point* cones,
+                    const int8_t* sides, int detectedCount, const Corridor& corridor) {
+    if (detectedCount < 5 || nodeCount < 20) return false;
+
+    Pose2D testPose = pose;
+    int finalMatches = 0;
+    float rmsError = 10.0f;
+    bool ok = runStartZoneIcp(testPose, cones, sides, detectedCount, finalMatches, rmsError);
+
+    // Also evaluate a drift-cancelled seed obtained by aligning live corridor[0] with nodes[0].
+    if (corridor.count >= 1) {
+      const TrackNode& n0 = nodes[0];
+      const Corridor::Gate& g0 = corridor.gates[0];
+      const float c0 = cosf(n0.yaw), s0 = sinf(n0.yaw);
+      const float cg = cosf(g0.yaw), sg = sinf(g0.yaw);
+      const float latOffset = -(g0.center.y * cg - g0.center.x * sg);
+      const Point rel = difference({pose.x, pose.y}, n0.center);
+      const float along = bound(rel.x * c0 + rel.y * s0, -10.0f, 7.0f);
+      Pose2D seedPose;
+      seedPose.x = n0.center.x + along * c0 - latOffset * s0;
+      seedPose.y = n0.center.y + along * s0 + latOffset * c0;
+      seedPose.yaw = angleDelta(n0.yaw - g0.yaw, 0.0f);
+      int seedMatches = 0;
+      float seedRms = 10.0f;
+      if (runStartZoneIcp(seedPose, cones, sides, detectedCount, seedMatches, seedRms)) {
+        if (!ok || seedMatches > finalMatches || (seedMatches == finalMatches && seedRms < rmsError)) {
+          testPose = seedPose;
+          finalMatches = seedMatches;
+          rmsError = seedRms;
+          ok = true;
+        }
+      }
     }
 
-    if (finalMatches < 6 || rmsError > 0.28f) return false;
+    if (!ok) return false;
     // Require vehicle to actually be near the start gate along the start corridor.
-    if (testPose.x < -9.0f || testPose.x > 6.0f || fabsf(testPose.y) > 3.2f || fabsf(testPose.yaw) > 0.55f) {
+    if (testPose.x < -11.0f || testPose.x > 7.5f || fabsf(testPose.y) > 3.6f || fabsf(testPose.yaw) > 0.65f) {
       return false;
     }
 

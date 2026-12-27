@@ -28,30 +28,44 @@ class Odometry {
     distance = 0;
     previousCount = 0;
     previousTime = 0;
+    initialized = false;
   }
 
   // Updates vehicle speed, global 2D pose, propagates Left/Right cone labels, and retains occluded cones.
   int update(uint32_t time, Point (&cones)[maxCones], int8_t (&sides)[maxCones], int detectedCount,
-             int16_t lastSteer, uint16_t lastThrottle, uint16_t lastBrake) {
-    const float dt = (time - previousTime) * 0.001f;
+             int16_t lastSteer, uint16_t lastThrottle, uint16_t lastBrake, bool& sessionReset) {
+    sessionReset = false;
     memset(sides, 0, sizeof(sides));
     uint8_t nextAge[maxCones] = {};
 
-    if (!time || dt > 0.25f) {
+    // Rewound simulation clock (or time == 0) signals a new run or track reset, even if packet 0 dropped.
+    if (!initialized || !time || time < previousTime) {
       reset();
+      initialized = true;
+      sessionReset = true;
       previousTime = time;
       savePrevious(cones, sides, nextAge, detectedCount);
       return detectedCount;
     }
+
+    const float rawDt = (time - previousTime) * 0.001f;
+    // Integrate true elapsed simulation time in fine substeps without wiping global SLAM pose or map.
+    if (rawDt > 0.45f) previousCount = 0;
+    const float dt = fminf(rawDt, 1.2f);
 
     int count = detectedCount;
     if (dt > 0) {
       const float initialSpeed = vehicle.speed;
       vehicle.position = {};
       vehicle.yaw = 0;
-      for (int i = 0; i < 6; ++i) {
-        vehicle.advance(lastSteer * 0.001f * Vehicle::maxSteering,
-                        lastThrottle * 0.001f, lastBrake * 0.001f, dt / 6.0f);
+      const int substeps = dt > 0.06f ? int(fminf(96.0f, ceilf(dt / 0.01f))) : 6;
+      const float subDt = dt / substeps;
+      for (int i = 0; i < substeps; ++i) {
+        const bool timedOut = (i * subDt) >= 0.20f;
+        const float st = timedOut ? 0.0f : (lastSteer * 0.001f * Vehicle::maxSteering);
+        const float th = timedOut ? 0.0f : (lastThrottle * 0.001f);
+        const float br = timedOut ? 1.0f : (lastBrake * 0.001f);
+        vehicle.advance(st, th, br, subDt);
       }
       const float predictedSpeed = vehicle.speed;
       Point relPos = vehicle.position;
@@ -63,7 +77,7 @@ class Odometry {
 
         // Two-iteration weighted 2D Procrustes (SVD/ICP) scan registration.
         for (int iter = 0; iter < 2; ++iter) {
-          const float gateRadius = iter == 0 ? 0.72f : 0.48f;
+          const float gateRadius = iter == 0 ? 0.90f : 0.52f;
           const float c = cosf(relYaw), s = sinf(relYaw);
           memset(prevUsed, 0, sizeof(prevUsed));
           for (int i = 0; i < detectedCount; ++i) matchForCurr[i] = -1;
@@ -185,6 +199,7 @@ class Odometry {
   TrackedCone previous[maxCones] = {};
   int previousCount = 0;
   uint32_t previousTime = 0;
+  bool initialized = false;
 
   void savePrevious(const Point (&cones)[maxCones], const int8_t (&sides)[maxCones],
                     const uint8_t (&ages)[maxCones], int count) {

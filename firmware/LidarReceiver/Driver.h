@@ -18,15 +18,15 @@ class Driver {
  public:
   Command drive(const LidarScan& scan) {
     // +x forward, +y right. No vehicle pose or speed is supplied by the simulator.
-    if (!scan.milliseconds) {
+    const int hits = cluster(scan);
+    bool sessionReset = false;
+    const int count = odometry.update(scan.milliseconds, cones, coneSides, hits,
+                                      last.steering, last.throttle, last.brake, sessionReset);
+    if (sessionReset) {
       corridor.observedWidth = 4.5f;
       filteredLimit = 0;
       trackMap.reset();
     }
-    const int hits = cluster(scan);
-    const int count = odometry.update(scan.milliseconds, cones, coneSides, hits,
-                                      last.steering, last.throttle, last.brake);
-    if (!odometry.distance && scan.milliseconds) trackMap.reset();
     trackMap.localize(odometry.pose, odometry.distance, cones, coneSides, hits);
     const Vehicle& vehicle = odometry.vehicle;
     corridor.build(cones, count, coneSides);
