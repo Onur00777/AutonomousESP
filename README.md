@@ -56,11 +56,17 @@ esp32:esp32:esp32s3:FlashSize=8M,PSRAM=opi,PartitionScheme=default_8MB,CDCOnBoot
 
 Tek bir hatalı tarama uzun ve tutarlı bir koridorun yerini alamaz. Sürücü son koridoru araçla birlikte taşır ve yeni sonuç kısaysa ya da belirgin biçimde sapıyorsa en fazla 0,5 saniye eskisini kullanır.
 
-[TrackMap.h](firmware/LidarReceiver/TrackMap.h) keşif turu boyunca konileri mesafe ağırlıklı global haritada biriktirir ve başlangıç bölgesine dönüldüğünde **loop closure** ile biriken poz sapmasını pist boyunca düzeltir. Koniler 3,2 m arayla tekrarlandığı için düzlükte tarama bir koni aralığı kaymış haritaya da uyar. Bu yüzden kaymış hipotezler de puanlanır ve harita yalnızca en iyisi diğerlerinden açıkça ayrıldığında kapanır. Taramalar sonradan haritayla uyuşmazsa araç harita modundan çıkıp yeniden keşfe başlar.
+[TrackMap.h](firmware/LidarReceiver/TrackMap.h) keşif turu boyunca konileri mesafe ağırlıklı global haritada biriktirir ve başlangıç bölgesine dönüldüğünde **loop closure** ile biriken poz sapmasını pist boyunca düzeltir. Koniler 3,2 m arayla tekrarlandığı için düzlükte tarama bir koni aralığı kaymış haritaya da uyar. Bu yüzden kaymış hipotezler de puanlanır ve harita yalnızca en iyisi diğerlerinden açıkça ayrıldığında kapanır. 
 
-Kapanan harita üzerinde koni duvarlarına mesafe bırakan **minimum eğrilikli yarış çizgisi** ve elektrik motoru güç eğrisi, sürüklenme, downforce ile sürtünme çemberini kullanan kapalı çevrim hız profili hesaplanır. Profil yanal tutunmanın %94'ünü, frende %91'ini kullanır.
+Harita kapandıktan sonra da iyileşir. Yalnızca haritaya iyi oturan taramalar konileri yerinden oynatır. Hata, taramanın kendi en iyi oturmasına göre ölçülür, bu yüzden bütün konilerde ortak olan bir poz hatası haritayı sürükleyemez. Bir koni kapanıştaki yerinden en fazla 0,6 m uzaklaşabilir. Haritada olmayan bir koni ancak iki ayrı geçişte görülürse eklenir. Yarış çizgisi ve hız profili turda bir kez, taramalara bölünerek yeniden hesaplanır ve yaklaşık bir saniyede yumuşakça devreye girer.
 
-İki ayrı kontrolcü vardır. Keşif turunda Pure Pursuit ve 0,7 saniye ileriye dönük maliyet değerlendirmesi 15 direksiyon/hız adayından birini seçer. Harita kilitlendikten sonra yarış çizgisinin eğriliği ve ivmesi ileri besleme olarak uygulanır, yanal hata ve yön hatası geri beslemeyle düzeltilir. İki modda da komut, tarama anına göre değil, bağlantı gecikmesi (`linkLatency`, 35 ms) kadar ileri sarılmış araç durumuna göre hesaplanır. Uygun koridor bulunamazsa araç frenler.
+Her tarama, pist boyunca bir koni aralığı ileri ve geri kaymış pozlarla da karşılaştırılır. Kanıt birikirse önce poz düzeltilir. İkinci bir kayma, haritanın genel uyumsuzluğu veya tur boyunca biriken uyumsuzluk haritayı bıraktırır ve araç yeniden keşfe başlar.
+
+Kapanan harita üzerinde koni duvarlarına mesafe bırakan **minimum eğrilikli yarış çizgisi** ve elektrik motoru güç eğrisi, sürüklenme, downforce ile sürtünme çemberini kullanan kapalı çevrim hız profili hesaplanır. Profil başlangıçta yanal tutunmanın %95,5'ini, frende %94'ünü kullanır.
+
+[Grip.h](firmware/LidarReceiver/Grip.h) tutunmayı iki katmanda öğrenir. Komut edilen dönüş ile ölçülen dönüş arasındaki kalıcı fark lastiğin kaydığını gösterir ve sürtünme tahminini birkaç taramada düşürür. Ayrıca pistin 32 bölümünün her birinde 0,85–1,04 arası bir katsayı tutulur. Payı olan bölüm turda %1 artar. Yanal hata, yön hatası, fazla hız veya kayma sınırı aşan bölüm %5 düşer, önceki iki bölüm de ceza alır ve bölüm bir daha sorun çıkaran düzeye yükselmez. Oturum sıfırlanınca veya harita bırakılınca öğrenilenler silinir.
+
+İki ayrı kontrolcü vardır. Keşif turunda Pure Pursuit ve 0,7 saniye ileriye dönük maliyet değerlendirmesi 15 direksiyon/hız adayından birini seçer. Harita kilitlendikten sonra yarış çizgisinin eğriliği ve ivmesi ileri besleme olarak uygulanır, yanal hata ve yön hatası geri beslemeyle düzeltilir. Fren gerektiğinde direksiyon, sürtünme çemberinde frene pay bırakacak kadar sınırlanır. İki modda da komut, tarama anına göre değil, bağlantı gecikmesi (`linkLatency`, 35 ms) kadar ileri sarılmış araç durumuna göre hesaplanır. Uygun koridor bulunamazsa araç frenler.
 
 Sürüş kodu Arduino `loop` görevinde çalışır. Bu görevin varsayılan yığını 8 KB'tır. Harita boyutundaki geçici dizileri yerel değişken yapma, `TrackMap` içindeki `scratch` alanlarını kullan.
 
@@ -114,6 +120,24 @@ Test varsayılan olarak gecikmesizdir. Sırasıyla pist sayısı, tur sayısı v
 
 ```sh
 node tests/drive.cjs ./vcu 5 3 5
+```
+
+Toplu simülatör `track.js`, `physics.js` ve `lidar.js` dosyalarının C++ karşılığıdır ve yüzlerce pisti paralel koşturur. `match.cjs`, tur sürelerinin `drive.cjs` ile aynı olduğunu denetler. JavaScript dosyalarından biri değişirse `batch.cpp` de değişmelidir.
+
+```sh
+g++ -std=c++11 -O2 -static tests/batch.cpp -o batch
+node tests/match.cjs ./vcu ./batch 5 3
+./batch --tracks 1-300 --laps 8 --delay 25-42 --loss 1
+```
+
+Diğer seçenekler: `--grip` (yalnızca simülatörün lastik sürtünmesi), `--level`, `--shift` ve `--shift-after` (poz kayması), `--misclose` (yanlış kapanan harita), `--ghosts` (hayalet koniler), `--csv`, `--trace`. Paket kaybı taramalar ve yanıtlar arasında eşit bölünür. Harita hatası satırları gerçek konileri yalnızca testte kullanır. `-DFIRMWARE` ile başka bir firmware sürümü ölçülebilir, 9ab575a ve öncesi için `-DOLD_MAP` de gerekir. Önceki ve şimdiki sonuçlar [tests/results](tests/results) klasöründedir.
+
+Harita hatası testi pozu bir koni kaydırır, haritayı bilerek yanlış kapatır ve hayalet koniler ekler. Öğrenme testi sınırları, cezayı ve sıfırlamayı denetler.
+
+```sh
+node tests/faults.cjs ./batch
+g++ -std=c++11 tests/grip.cpp -o grip
+./grip
 ```
 
 Yığın testi, firmware'deki hiçbir fonksiyonun 2 KB'tan fazla yerel bellek kullanmadığını denetler. PC'deki yığın çok daha büyük olduğu için sürüş testi bu hatayı yakalayamaz.
