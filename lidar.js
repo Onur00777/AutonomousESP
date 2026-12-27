@@ -86,10 +86,11 @@ const Lidar = (() => {
       if (!x && !y) break;
       line.push({ x, y });
     }
+    const rawCones = view.getUint16(18, true);
     return {
       sequence: view.getUint32(4, true), steering, throttle, brake,
       target: { x: view.getInt16(14, true) / 1000, y: view.getInt16(16, true) / 1000 },
-      cones: view.getUint16(18, true), line,
+      cones: rawCones & 0x7fff, mapped: (rawCones & 0x8000) !== 0, line,
       speed: view.getUint16(20, true) / 1000, targetSpeed: view.getUint16(22, true) / 1000
     };
   }

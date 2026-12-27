@@ -3,6 +3,7 @@
 #include "Corridor.h"
 #include "LidarDecoder.h"
 #include "Odometry.h"
+#include "TrackMap.h"
 
 struct Command {
   int16_t steering;
@@ -17,18 +18,22 @@ class Driver {
  public:
   Command drive(const LidarScan& scan) {
     // +x forward, +y right. No vehicle pose or speed is supplied by the simulator.
-    const int hits = cluster(scan);
-    const int count = odometry.update(scan.milliseconds, cones, coneSides, hits,
-                                      last.steering, last.throttle, last.brake);
-    const Vehicle& vehicle = odometry.vehicle;
     if (!scan.milliseconds) {
       corridor.observedWidth = 4.5f;
       filteredLimit = 0;
+      trackMap.reset();
     }
+    const int hits = cluster(scan);
+    const int count = odometry.update(scan.milliseconds, cones, coneSides, hits,
+                                      last.steering, last.throttle, last.brake);
+    if (!odometry.distance && scan.milliseconds) trackMap.reset();
+    trackMap.localize(odometry.pose, odometry.distance, cones, coneSides, hits);
+    const Vehicle& vehicle = odometry.vehicle;
     corridor.build(cones, count, coneSides);
     odometry.updateSides(coneSides, count);
+    trackMap.update(odometry.pose, odometry.distance, cones, coneSides, hits, corridor);
     Command result = {};
-    result.cones = hits;
+    result.cones = uint16_t(hits) | (trackMap.loopClosed ? 0x8000u : 0u);
     result.speed = vehicle.speed;
     result.brake = 1000;
     for (int i = 0; i < corridor.count; ++i) result.line[i] = corridor.gates[i].line;
@@ -67,6 +72,7 @@ class Driver {
   int8_t coneSides[Odometry::maxCones] = {};
   float filteredLimit = 0;
   Odometry odometry;
+  TrackMap trackMap;
   Command last = {};
   Corridor corridor;
 

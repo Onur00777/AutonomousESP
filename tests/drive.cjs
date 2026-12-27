@@ -53,8 +53,10 @@ async function runTrack(difficulty, seed, targetLaps) {
   const lapTimes = [];
   let completed = 0;
   let lastLapEnd = 0;
+  let mapped = false;
   for (let i = 0; i < 2300 * targetLaps && car.laps < targetLaps; i++) {
     const input = await exchange(Lidar.scan(track.cones, car, true, random), i * 50);
+    if (input.mapped) mapped = true;
     for (let step = 0; step < 6; step++) {
       Physics.step(track, car, input, 1 / 120);
       assert.equal(car.offTrack, false, difficulty + " " + seed);
@@ -66,6 +68,7 @@ async function runTrack(difficulty, seed, targetLaps) {
     }
   }
   assert.equal(car.laps, targetLaps, difficulty + " " + seed);
+  if (targetLaps >= 2) assert.equal(mapped, true, "SLAM loop closure missed: " + difficulty + " " + seed);
   return { length: track.length, lapTimes, peak: car.peak };
 }
 
