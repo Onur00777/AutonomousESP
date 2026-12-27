@@ -2,6 +2,7 @@
 
 #include "Corridor.h"
 #include "LidarDecoder.h"
+#include "Odometry.h"
 
 struct Command {
   int16_t steering;
@@ -17,12 +18,15 @@ class Driver {
   Command drive(const LidarScan& scan) {
     // +x forward, +y right. No vehicle pose or speed is supplied by the simulator.
     const int hits = cluster(scan);
-    const int count = estimateMotion(scan.milliseconds, hits);
+    const int count = odometry.update(scan.milliseconds, cones, coneSides, hits,
+                                      last.steering, last.throttle, last.brake);
+    const Vehicle& vehicle = odometry.vehicle;
     if (!scan.milliseconds) {
       corridor.observedWidth = 4.5f;
       filteredLimit = 0;
     }
-    corridor.build(cones, count);
+    corridor.build(cones, count, coneSides);
+    odometry.updateSides(coneSides, count);
     Command result = {};
     result.cones = hits;
     result.speed = vehicle.speed;
@@ -59,81 +63,12 @@ class Driver {
   }
 
  private:
-  Point cones[64], previous[64];
-  uint8_t age[64] = {};
-  int previousCount = 0;
-  uint32_t previousTime = 0;
+  Point cones[Odometry::maxCones];
+  int8_t coneSides[Odometry::maxCones] = {};
   float filteredLimit = 0;
-  Vehicle vehicle;
+  Odometry odometry;
   Command last = {};
   Corridor corridor;
-
-  int estimateMotion(uint32_t time, int count) {
-    const float dt = (time - previousTime) * 0.001f;
-    uint8_t nextAge[64] = {};
-    if (!time || dt > 0.25f) vehicle = {};
-    else if (dt > 0 && previousCount) {
-      const float initialSpeed = vehicle.speed;
-      vehicle.position = {};
-      vehicle.yaw = 0;
-      for (int i = 0; i < 6; ++i) {
-        vehicle.advance(last.steering * 0.001f * Vehicle::maxSteering,
-                        last.throttle * 0.001f, last.brake * 0.001f, dt / 6);
-      }
-      // Match the current cone clusters against the predicted previous sensor frame.
-      const float c = cosf(vehicle.yaw), s = sinf(vehicle.yaw);
-      Point oldMean = {}, newMean = {};
-      float dot = 0, cross = 0;
-      int matches = 0;
-      bool seen[64] = {};
-      for (int i = 0; i < count; ++i) {
-        const Point p = cones[i];
-        const Point expected = {vehicle.position.x + c * p.x - s * p.y,
-                                vehicle.position.y + s * p.x + c * p.y};
-        float nearest = 0.55f;
-        int best = -1;
-        for (int j = 0; j < previousCount; ++j) {
-          const float d = length(difference(expected, previous[j]));
-          if (d < nearest) {
-            nearest = d;
-            best = j;
-          }
-        }
-        if (best < 0) continue;
-        seen[best] = true;
-        const Point q = previous[best];
-        dot += p.x * q.x + p.y * q.y;
-        cross += p.x * q.y - p.y * q.x;
-        oldMean.x += q.x;
-        oldMean.y += q.y;
-        newMean.x += p.x;
-        newMean.y += p.y;
-        ++matches;
-      }
-      if (matches >= 4) {
-        dot -= (newMean.x * oldMean.x + newMean.y * oldMean.y) / matches;
-        cross -= (newMean.x * oldMean.y - newMean.y * oldMean.x) / matches;
-        const float yaw = atan2f(cross, dot);
-        const float travel = (oldMean.x - cosf(yaw) * newMean.x + sinf(yaw) * newMean.y) / matches;
-        const float measured = 2 * travel / dt - initialSpeed;
-        vehicle.speed = fmaxf(0, vehicle.speed + 0.15f * bound(measured - vehicle.speed, -2, 2));
-        // Keep briefly occluded cones in the current sensor frame, bounded by age and range.
-        for (int i = 0; i < previousCount && count < 64; ++i) {
-          if (seen[i] || age[i] >= 15) continue;
-          const Point q = difference(previous[i], vehicle.position);
-          const Point local = {c * q.x + s * q.y, c * q.y - s * q.x};
-          if (local.x < -2 || length(local) > 15) continue;
-          cones[count] = local;
-          nextAge[count++] = age[i] + 1;
-        }
-      }
-    }
-    previousTime = time;
-    previousCount = count;
-    memcpy(previous, cones, count * sizeof(Point));
-    memcpy(age, nextAge, count);
-    return count;
-  }
 
   float trackingError(Point p) const {
     Point start = {};
@@ -240,7 +175,7 @@ class Driver {
     for (float bias : biases) {
       for (int option = 0; option < 3; ++option) {
         const float target = fmaxf(2.5f, limit - option * 1.5f);
-        Vehicle predicted = vehicle;
+        Vehicle predicted = odometry.vehicle;
         predicted.position = {};
         predicted.yaw = 0;
         float cost = 12 * bias * bias + 1.1f * option;

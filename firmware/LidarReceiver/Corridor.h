@@ -6,7 +6,7 @@
 struct Corridor {
   static constexpr int capacity = 7;
   struct Gate {
-    Point center, line;
+    Point center, line, leftCone, rightCone;
     float yaw, width, station, bend, speed;
   };
   Gate gates[capacity];
@@ -14,7 +14,7 @@ struct Corridor {
   float speed = 0;
   float observedWidth = 4.5f;
 
-  void build(const Point* cones, int size) {
+  void build(const Point* cones, int size, int8_t* sides = nullptr) {
     count = 0;
     Point origin = {};
     float heading = 0, width = observedWidth, station = 0;
@@ -27,10 +27,12 @@ struct Corridor {
       Gate candidate = {};
       for (int a = 0; a < size; ++a) {
         if (used & (uint64_t(1) << a)) continue;
+        if (sides && sides[a] > 0) continue;  // Known right boundary cone cannot be left post.
         const Point l = difference(cones[a], origin);
         if (l.y * c - l.x * s > -sideThreshold || l.x * c + l.y * s < -1.6f) continue;
         for (int b = 0; b < size; ++b) {
-          if (used & (uint64_t(1) << b)) continue;
+          if (a == b || (used & (uint64_t(1) << b))) continue;
+          if (sides && sides[b] < 0) continue;  // Known left boundary cone cannot be right post.
           const Point r = difference(cones[b], origin);
           if (r.y * c - r.x * s < sideThreshold || r.x * c + r.y * s < -1.6f) continue;
           const Point span = difference(r, l);
@@ -46,11 +48,13 @@ struct Corridor {
           if (fabsf(turn) > 1.42f) continue;
           const float alignment = fabsf(angleDelta(atan2f(mid.y, mid.x), heading + turn / 2));
           if (count && alignment > 0.40f) continue;
+          const float sideBonus = sides ? (0.2f * (sides[a] < 0) + 0.2f * (sides[b] > 0)) : 0.0f;
           const float score = gap + 4 * fabsf(turn) + 3 * fabsf(spanLength - width)
-                            + fabsf(side) + (count ? 5 * alignment : 0);
+                            + fabsf(side) + (count ? 5 * alignment : 0) - sideBonus;
           if (score < best) {
             best = score;
-            candidate = {{origin.x + mid.x, origin.y + mid.y}, {}, yaw, spanLength, station + gap, 0, 0};
+            candidate = {{origin.x + mid.x, origin.y + mid.y}, {}, cones[a], cones[b],
+                         yaw, spanLength, station + gap, 0, 0};
             left = a;
             right = b;
           }
@@ -58,6 +62,10 @@ struct Corridor {
       }
       if (left < 0) break;
       used |= (uint64_t(1) << left) | (uint64_t(1) << right);
+      if (sides) {
+        sides[left] = -1;
+        sides[right] = 1;
+      }
       gates[count++] = candidate;
       origin = candidate.center;
       heading = candidate.yaw;
@@ -92,7 +100,7 @@ struct Corridor {
       gates[0].line = gates[0].center;
       const Gate& gate = gates[0];
       const Point extension = {gate.center.x + 2.6f * cosf(gate.yaw), gate.center.y + 2.6f * sinf(gate.yaw)};
-      gates[1] = {extension, extension, gate.yaw, gate.width, gate.station + 2.6f, 0, speed};
+      gates[1] = {extension, extension, gate.leftCone, gate.rightCone, gate.yaw, gate.width, gate.station + 2.6f, 0, speed};
       count = 2;
       return;
     }
