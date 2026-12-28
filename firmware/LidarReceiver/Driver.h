@@ -212,10 +212,11 @@ class Driver {
     }
     lastPose = pose;
 
+    corridor.confirmed = odometry.confirmed;
     corridor.build(cones, count, coneSides, &remembered);
     if (remembered.count) {
       const float seen = corridor.count ? corridor.gates[corridor.count - 1].station : 0;
-      const float known = remembered.gates[remembered.count - 1].station;
+      const float known = remembered.seenLength();
       const bool shorter = seen < 7.0f && seen < known - 3.0f;
       if (rememberedAge < 10 && (shorter || corridor.deviation(remembered) > 1.2f)) {
         ++rememberedAge;

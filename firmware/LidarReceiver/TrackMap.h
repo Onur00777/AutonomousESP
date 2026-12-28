@@ -17,6 +17,7 @@ class TrackMap {
     float firstDist;
     int16_t sideScore;  // Negative = left, positive = right
     uint16_t obs;
+    int8_t missed;  // Scans in a row that should have shown it and did not
     int8_t side() const { return sideScore < 0 ? -1 : (sideScore > 0 ? 1 : 0); }
   };
 
@@ -105,7 +106,7 @@ class TrackMap {
       const Point localLine = worldToLocal(pose, sample.racing);
       const float localYaw = angleDelta(sample.yaw, pose.yaw);
       out.gates[g] = {localCenter, localLine, {}, {}, localYaw,
-                      sample.halfWidth * 2.0f, steps[g], sample.curvature, sample.speed};
+                      sample.halfWidth * 2.0f, steps[g], sample.curvature, sample.speed, 0};
     }
 
     const float vHere = sampleStation(s0).speed;
@@ -338,7 +339,7 @@ class TrackMap {
         if (lm.obs < 60000) ++lm.obs;
         if (sides[i]) lm.sideScore = bound(lm.sideScore + sides[i], -30, 30);
       } else if (landmarkCount < maxLandmarks) {
-        landmarks[landmarkCount++] = {world, obsWeight, travelled, int16_t(sides[i] * 2), 1};
+        landmarks[landmarkCount++] = {world, obsWeight, travelled, int16_t(sides[i] * 2), 1, 0};
       }
     }
 
@@ -508,7 +509,8 @@ class TrackMap {
   }
 
   // Share of the scan that has no landmark where this pose puts it, with small errors counted partly.
-  float mismatch(const Pose2D& at, const Point* cones, int count) const {
+  // With ignoreFallen, cones that lie clearly beside the lane do not count: they have been knocked over.
+  float mismatch(const Pose2D& at, const Point* cones, int count, bool ignoreFallen = false) const {
     const float c = cosf(at.yaw), s = sinf(at.yaw);
     float sum = 0;
     int counted = 0;
@@ -521,10 +523,24 @@ class TrackMap {
         const Point d = difference(world, landmarks[nearby[n]].pos);
         nearest = fminf(nearest, d.x * d.x + d.y * d.y);
       }
+      if (ignoreFallen && nearest >= 0.36f && besideLane(world)) continue;
       sum += nearest;
       ++counted;
     }
     return counted >= 5 ? sum / (0.36f * counted) : -1.0f;
+  }
+
+  bool besideLane(Point world) const {
+    float best = 1e9f, lateral = 0, half = 0;
+    for (int i = 0; i < nodeCount; ++i) {
+      const Point d = difference(world, nodes[i].center);
+      const float d2 = d.x * d.x + d.y * d.y;
+      if (d2 >= best) continue;
+      best = d2;
+      lateral = fabsf(d.y * cosf(nodes[i].yaw) - d.x * sinf(nodes[i].yaw));
+      half = nodes[i].halfWidth;
+    }
+    return lateral > half + 0.8f;
   }
 
   // Cones repeat every ~3.2 m, so a pose that is one pitch off fits on straights and hides there.
@@ -532,8 +548,9 @@ class TrackMap {
   bool checkShift(Pose2D& pose, const Point* cones, const int8_t* sides, int count) {
     const float cost = mismatch(pose, cones, count);
     if (cost < 0) return false;
-    misfit = fmaxf(0, misfit + bound(cost - 0.35f, -0.2f, 0.2f));
-    lapMisfit += fmaxf(0, cost - 0.12f);
+    const float standing = cost > 0.1f ? fmaxf(0, mismatch(pose, cones, count, true)) : cost;
+    misfit = fmaxf(0, misfit + bound(standing - 0.35f, -0.2f, 0.2f));
+    lapMisfit += fmaxf(0, standing - 0.12f);
     // Evidence for a neighbour needs a scan that fits badly here, so skip the search otherwise.
     const bool search = cost > 0.06f || shiftEvidence[0] > 0 || shiftEvidence[1] > 0;
     float bestCost = 1;
@@ -586,6 +603,7 @@ class TrackMap {
     Fit fit;
     if (!fitScan(pose, cones, sides, count, 0.52f, fit)) return;
     if (fit.matches < 8 || fit.matches * 10 < fit.eligible * 8 || fit.rms > 0.12f) return;
+    forgetFallen(fit.pose, cones, count);
     for (int i = 0; i < count; ++i) {
       const float r2 = cones[i].x * cones[i].x + cones[i].y * cones[i].y;
       if (r2 > 11.0f * 11.0f) continue;
@@ -603,6 +621,32 @@ class TrackMap {
       Point d = {lm.pos.x + w / lm.weight * error.x - a.x, lm.pos.y + w / lm.weight * error.y - a.y};
       const float scale = fminf(1, maxCorrection / fmaxf(1e-3f, length(d)));
       lm.pos = {a.x + scale * d.x, a.y + scale * d.y};
+    }
+  }
+
+  // A cone that has been knocked over no longer stands where the map has it. Hide every landmark that
+  // several scans in a row should have shown, near enough and not behind another cone.
+  void forgetFallen(const Pose2D& pose, const Point* cones, int count) {
+    bool seen[maxLandmarks] = {};
+    for (int i = 0; i < count; ++i) {
+      if (matched[i] >= 0) seen[matched[i]] = true;
+    }
+    for (int n = 0; n < nearbyCount; ++n) {
+      Landmark& lm = landmarks[nearby[n]];
+      if (seen[nearby[n]]) {
+        lm.missed = 0;
+        continue;
+      }
+      const Point p = worldToLocal(pose, lm.pos);
+      const float range = length(p);
+      if (range > 8.5f || range < 0.5f) continue;
+      bool hidden = false;
+      for (int i = 0; i < count && !hidden; ++i) {
+        const float along = (cones[i].x * p.x + cones[i].y * p.y) / range;
+        const float beside = fabsf(cones[i].x * p.y - cones[i].y * p.x) / range;
+        hidden = along > 0 && along < range + 0.3f && beside < 0.35f;
+      }
+      if (!hidden && ++lm.missed >= 6) lm.obs = 1;  // Landmarks seen once are ignored everywhere
     }
   }
 
@@ -643,7 +687,7 @@ class TrackMap {
     const float lateral = d.y * cosf(nodes[nearest].yaw) - d.x * sinf(nodes[nearest].yaw);
     if (fabsf(lateral) > 1.2f && fabsf(lateral) < 4.0f) {
       anchor[landmarkCount] = k.pos;
-      landmarks[landmarkCount++] = {k.pos, 2.0f, 0, int16_t(lateral < 0 ? -10 : 10), k.obs};
+      landmarks[landmarkCount++] = {k.pos, 2.0f, 0, int16_t(lateral < 0 ? -10 : 10), k.obs, 0};
     }
     k = candidates[--candidateCount];
   }
@@ -934,7 +978,7 @@ class TrackMap {
       const Point rel = difference(lm.pos, n.center);
       const float along = rel.x * c + rel.y * s;
       const float lat = rel.y * c - rel.x * s;
-      if (fabsf(along) > 3.6f || fabsf(lat) > 4.2f) continue;
+      if (fabsf(along) > 3.6f || fabsf(lat) > (loopClosed ? n.halfWidth + 0.8f : 4.2f)) continue;
       const float w = 1.0f / (0.35f + along * along);
       if (lm.side() < 0 && lat < 0.8f) {
         leftSum += w * lat;

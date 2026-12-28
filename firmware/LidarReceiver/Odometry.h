@@ -22,6 +22,7 @@ class Odometry {
   Vehicle vehicle;
   MotionFilter sensors;
   bool sensing = false;  // The last scan came with motion samples
+  uint64_t confirmed = 0;  // Cones of the last scan that the one before showed as well
   bool fused = false;    // They were good enough to measure the motion. If not, model and LiDAR do it alone.
   Pose2D pose = {};
   float distance = 0;
@@ -75,6 +76,7 @@ class Odometry {
     requestedBend = 0;
 
     int count = detectedCount;
+    confirmed = 0;
     if (dt > 0) {
       const float initialSpeed = vehicle.speed;
       vehicle.position = {};
@@ -205,7 +207,9 @@ class Odometry {
         const float c = cosf(relYaw), s = sinf(relYaw);
         int matchedCount = 0;
         for (int i = 0; i < detectedCount; ++i) {
-          if (matchForCurr[i] >= 0) ++matchedCount;
+          if (matchForCurr[i] < 0) continue;
+          ++matchedCount;
+          confirmed |= uint64_t(1) << i;
         }
         if (matchedCount >= 4) {
           for (int j = 0; j < previousCount && count < maxCones; ++j) {

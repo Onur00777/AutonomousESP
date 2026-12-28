@@ -8,11 +8,16 @@ struct Corridor {
   struct Gate {
     Point center, line, leftCone, rightCone;
     float yaw, width, station, bend, speed;
+    int unseen;  // Scans since both cones were seen, or more than memory allows for a guessed one
   };
+  static constexpr int memory = 5;
   Gate gates[capacity];
   int count = 0;
   float speed = 0;
   float observedWidth = 4.5f;
+  Point lonely[4];  // Cones whose partner did not show up in this scan
+  int lonelyCount = 0;
+  uint64_t confirmed = ~uint64_t(0);  // Cones that the scan before showed as well
   float gripScale = 1;  // Estimated tyre friction relative to the nominal one
 
   // Express the gates in a frame moved by the given displacement and drop the ones already passed.
@@ -39,6 +44,7 @@ struct Corridor {
       gates[kept++] = g;
     }
     count = kept;
+    for (int i = 0; i < lonelyCount; ++i) lonely[i] = local(lonely[i]);
   }
 
   // Largest distance from this corridor's centre points to the other's centre line, over their overlap.
@@ -59,14 +65,24 @@ struct Corridor {
     return worst;
   }
 
+  // How far along the corridor both rows have really been seen.
+  float seenLength() const {
+    float length = 0;
+    for (int i = 0; i < count; ++i) {
+      if (gates[i].unseen < memory) length = gates[i].station;
+    }
+    return length;
+  }
+
   void replan(const Point* cones, int size) { plan(cones, size, 0); }
 
   void build(const Point* cones, int size, int8_t* sides = nullptr, const Corridor* prior = nullptr,
              float startHeading = 0) {
-    count = 0;
+    count = lonelyCount = 0;
     Point origin = {};
     float heading = startHeading, width = observedWidth, station = 0;
     uint64_t used = 0;
+    int guesses = 0;
     while (count < capacity) {
       const float c = cosf(heading), s = sinf(heading);
       const float sideThreshold = count ? 0.25f : -0.85f;
@@ -100,26 +116,28 @@ struct Corridor {
           float priorBonus = 0;
           for (int g = 0; prior && g < prior->count; ++g) {
             const Point center = {origin.x + mid.x, origin.y + mid.y};
-            if (length(difference(center, prior->gates[g].center)) < 0.7f) priorBonus = 2.0f;
+            if (length(difference(center, prior->gates[g].center)) < 0.7f) priorBonus = 4.0f;
           }
           const float score = gap + 4 * fabsf(turn) + 3 * fabsf(spanLength - width)
                             + fabsf(side) + (count ? 5 * alignment : 0) - sideBonus - priorBonus;
           if (score < best) {
             best = score;
             candidate = {{origin.x + mid.x, origin.y + mid.y}, {}, cones[a], cones[b],
-                         yaw, spanLength, station + gap, 0, 0};
+                         yaw, spanLength, station + gap, 0, 0, 0};
             left = a;
             right = b;
           }
         }
       }
       // A cone may be missing. If no pair follows, or only one that skips a place, one row shows the way.
-      if ((left < 0 || length(difference(candidate.center, origin)) > 5.0f) && station < 9.0f) {
+      if ((left < 0 || length(difference(candidate.center, origin)) > 5.0f) && station < 5.0f && guesses < 2) {
         Gate single;
-        const int cone = oneSided(cones, size, used, sides, origin, heading, width, station, single);
+        const int cone = oneSided(cones, size, used, sides, prior, origin, heading, width, station, single);
         if (cone >= 0) {
           used |= uint64_t(1) << cone;
-          if (sides) sides[cone] = length(difference(cones[cone], single.leftCone)) < 0.01f ? -1 : 1;
+          // A label sticks to the cone from scan to scan, so do not hand it out on a guess.
+          if (sides && single.unseen < memory) sides[cone] = length(difference(cones[cone], single.leftCone)) < length(difference(cones[cone], single.rightCone)) ? -1 : 1;
+          guesses = single.unseen >= memory ? guesses + 1 : 0;
           gates[count++] = single;
           origin = single.center;
           heading = single.yaw;
@@ -133,6 +151,7 @@ struct Corridor {
         sides[left] = -1;
         sides[right] = 1;
       }
+      guesses = 0;
       gates[count++] = candidate;
       origin = candidate.center;
       heading = candidate.yaw;
@@ -146,8 +165,8 @@ struct Corridor {
  private:
   // The next gate from a single row: the cone that goes on from the last one of its side, with the lane as
   // wide as before. Returns the cone, or -1.
-  int oneSided(const Point* cones, int size, uint64_t used, const int8_t* sides, Point origin, float heading,
-               float width, float station, Gate& gate) const {
+  int oneSided(const Point* cones, int size, uint64_t used, const int8_t* sides, const Corridor* prior, Point origin, float heading,
+               float width, float station, Gate& gate) {
     // Before the first gate the car itself stands for it, in the middle of the lane.
     const Point leftmost = count ? gates[count - 1].leftCone : Point{0, -0.5f * width};
     const Point rightmost = count ? gates[count - 1].rightCone : Point{0, 0.5f * width};
@@ -155,7 +174,7 @@ struct Corridor {
     float best = 1000;
     int found = -1;
     for (int i = 0; i < size; ++i) {
-      if (used & (uint64_t(1) << i)) continue;
+      if ((used | ~confirmed) & (uint64_t(1) << i)) continue;
       for (int side = -1; side <= 1; side += 2) {
         if (sides && sides[i] == -side) continue;
         const Point step = difference(cones[i], side < 0 ? leftmost : rightmost);
@@ -177,15 +196,35 @@ struct Corridor {
           const Point d = difference(cones[j], center);
           free = j == i || fabsf(d.x * c + d.y * s) > 1.4f || fabsf(d.y * c - d.x * s) > 0.5f * width - 0.7f;
         }
+        // The other cone is missing only if the LiDAR would have shown it. Else the view just ends here.
+        const Point other = {cones[i].x - side * across.x, cones[i].y - side * across.y};
+        const float range = fmaxf(0.1f, length(other));
+        free = free && range < 11.0f;
+        for (int j = 0; j < size && free; ++j) {
+          const float along = (cones[j].x * other.x + cones[j].y * other.y) / range;
+          free = along < 0 || along > range - 1.0f || fabsf(cones[j].x * other.y - cones[j].y * other.x) / range > 0.3f;
+        }
         const float score = spacing + 3 * fabsf(half);
         if (!free || score >= best) continue;
         best = score;
         found = i;
-        const Point other = {cones[i].x - side * across.x, cones[i].y - side * across.y};
-        gate = {center, {}, side < 0 ? cones[i] : other, side < 0 ? other : cones[i], yaw, width, station + gap, 0, 0};
+        gate = {center, {}, side < 0 ? cones[i] : other, side < 0 ? other : cones[i], yaw, width, station + gap, 0, 0, memory};
+        // One scan can miss a cone that is there. The corridor before then still knows its place.
+        for (int g = 0; prior && g < prior->count; ++g) {
+          const Gate& known = prior->gates[g];
+          if (known.unseen >= memory || length(difference(side < 0 ? known.leftCone : known.rightCone, cones[i])) > 0.6f) continue;
+          gate = known;
+          gate.station = station + length(difference(known.center, origin));
+          ++gate.unseen;
+        }
       }
     }
-    return found;
+    if (found < 0 || gate.unseen < memory) return found;
+    // Guess only for a cone that was alone in the scan before as well: single rays get lost all the time.
+    bool again = !prior;
+    for (int k = 0; prior && k < prior->lonelyCount; ++k) again |= length(difference(prior->lonely[k], cones[found])) < 0.7f;
+    if (lonelyCount < 4) lonely[lonelyCount++] = cones[found];
+    return again ? found : -1;
   }
 
   void plan(const Point* cones, int size, uint64_t used) {
@@ -196,7 +235,7 @@ struct Corridor {
       gates[0].line = gates[0].center;
       const Gate& gate = gates[0];
       const Point extension = {gate.center.x + 2.6f * cosf(gate.yaw), gate.center.y + 2.6f * sinf(gate.yaw)};
-      gates[1] = {extension, extension, gate.leftCone, gate.rightCone, gate.yaw, gate.width, gate.station + 2.6f, 0, speed};
+      gates[1] = {extension, extension, gate.leftCone, gate.rightCone, gate.yaw, gate.width, gate.station + 2.6f, 0, speed, memory};
       count = 2;
       return;
     }
