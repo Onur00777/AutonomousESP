@@ -69,6 +69,26 @@ class GripLearner {
     if (got < friction) friction = fmaxf(Vehicle::profile().lowestGrip, friction + 0.4f * (got - friction));
   }
 
+  // With an IMU the limit shows itself: once the tyres slide, the force they still give is all there is.
+  // used: friction that the measured acceleration needs. sliding: the tyres do not do what was asked.
+  void observeForce(float used, bool sliding) {
+    sliding ? ++slides : slides = 0;
+    // Slip of real tyres is harder to tell from a delay, so correct a false alarm sooner there.
+    const bool shared = Vehicle::profile().sharedGrip;
+    // While the force is still building up it says nothing about the limit.
+    const bool settled = used < lastUsed + 0.05f;
+    lastUsed = used;
+    if (slides >= 3 && settled && used < friction) {
+      friction = fmaxf(0.5f * nominal(), friction + 0.4f * (used - friction));
+      slipped = true;
+    } else if (!sliding && used > (shared ? 0.7f : 0.85f) * friction) {
+      friction = fminf(nominal(), friction + (shared ? 0.005f : 0.003f));  // Holding well: try a little more, or a low value stays
+    }
+    if (used > friction) {
+      friction = fminf(nominal(), friction + 0.5f * (used - friction));  // It held, so there is more
+    }
+  }
+
   // Tracking of the racing line at a position along the lap.
   void observeTracking(float along, float lateral, float heading, float excessSpeed) {
     Section& s = section[index(along)];
@@ -116,6 +136,8 @@ class GripLearner {
   int next = 0, filled = 0, slipping = 0, slipLaps = 0;
   float friction = nominal(), worstSlip = 0;
   bool slipped = false;
+  int slides = 0;
+  float lastUsed = 0;
 
   static int index(float along) { return int(bound(along, 0, 0.9999f) * sections); }
 

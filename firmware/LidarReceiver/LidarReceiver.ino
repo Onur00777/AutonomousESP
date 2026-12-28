@@ -18,7 +18,6 @@ void loop() {
     if (byte < 0 || !decoder.push(uint8_t(byte), scan)) continue;
     const Command command = driver.drive(scan);
     uint8_t packet[commandSize];
-    encodeCommand(packet, scan.sequence, command);
-    Serial.write(packet, sizeof(packet));
+    Serial.write(packet, encodeCommand(packet, scan.sequence, command));
   }
 }

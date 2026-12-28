@@ -12,6 +12,10 @@ struct Command {
   uint16_t cones;
   float speed, targetSpeed;
   Point line[Corridor::capacity];
+  // Only with motion samples
+  bool sensing;
+  float grip, slip, pedalLimit;
+  uint8_t health;  // Bits 0-3: wheel sensors in use, bit 4: IMU in use
 };
 
 class Driver {
@@ -28,7 +32,7 @@ class Driver {
       odometry.restart();
     }
     bool sessionReset = false;
-    const int count = odometry.update(scan.milliseconds, cones, coneSides, hits,
+    const int count = odometry.update(scan, cones, coneSides, hits,
                                       replies, linkLatency, sessionReset);
     if (sessionReset) {
       for (Input& reply : replies) reply = fullBrake;
@@ -42,7 +46,9 @@ class Driver {
       odometry.rebase();
       travelledTo = {};
     }
-    if (!sessionReset && !trackMap.jumped()) {
+    if (odometry.sensing) {
+      if (!sessionReset) feelGrip();
+    } else if (!sessionReset && !trackMap.jumped()) {
       const float travelled = hypotf(odometry.pose.x - travelledTo.x, odometry.pose.y - travelledTo.y);
       trackMap.learned.observeTurn(odometry.requestedBend * travelled, angleDelta(odometry.pose.yaw, travelledTo.yaw),
                                    travelled, odometry.elapsed);
@@ -93,6 +99,8 @@ class Driver {
         explore(result, goal, bend, count);
       }
     }
+    result.sensing = odometry.sensing;
+    if (odometry.sensing) limitSlip(result, sessionReset);
     replies[2] = replies[1];
     replies[1] = replies[0];
     replies[0] = {result.steering * 0.001f * Vehicle::profile().maxSteering, result.throttle * 0.001f, result.brake * 0.001f};
@@ -117,10 +125,56 @@ class Driver {
   Vehicle ahead;  // Predicted state when the next reply takes effect, in the scan frame
   Corridor corridor, remembered;
   int rememberedAge = 0;
+  static constexpr float slipTarget = 0.13f;
+  float pedalScale = 1;
+  int wideScans = 0;
+  float lastAsked = 0;
   Pose2D lastPose = {};
 
   static float lookahead(float speed, float bend) {
     return bound((3.0f + 0.28f * speed) / (1 + 4.0f * bend), 2.5f, 9.5f);
+  }
+
+  // Compare what the tyres were asked for with what the IMU and the wheels felt during the last scan.
+  void feelGrip() {
+    const MotionFilter& felt = odometry.sensors;
+    const VehicleProfile& car = Vehicle::profile();
+    const float v = felt.speed, weight = 9.81f + 0.6125f * car.liftArea * v * v / car.mass;
+    if (!felt.imuGood || v < 4) return;
+    const float along = felt.ax * car.inertia / (car.mass * car.lengthGrip * weight), across = felt.ay / weight;
+    const float asked = odometry.requestedBend * v * v / weight, brake = replies[1].brake;
+    // The delays are not known exactly: a shortfall counts only once it lasts.
+    const float room = car.sharedGrip ? 0.07f : 0.04f;  // Tyres with slip never follow the steering exactly
+    const bool wide = asked * across > 0 && fabsf(asked) > (1 + room) * fabsf(across) + 0.6f * room &&
+                      fabsf(across) > 0.4f && fabsf(asked - lastAsked) < 0.2f;
+    lastAsked = asked;
+    wideScans = wide ? wideScans + 1 : 0;
+    bool sliding = wideScans >= 3 || (felt.carSlip > 0.08f && fabsf(along) > 0.45f);
+    float used = hypotf(along, across);
+    if (!car.sharedGrip && brake > 0.3f && replies[2].brake > 0.3f) {
+      // This car brakes with a share of the grip that is there. Below the limit the deceleration tells all of
+      // it, at the limit the whole acceleration does.
+      const float drag = 0.6125f * car.dragArea * v * v / (car.mass * weight) + car.rolling;
+      used = fmaxf(used, (-along - drag) / fmaxf(brake, replies[2].brake));
+      sliding = true;
+    }
+    trackMap.learned.observeForce(used, sliding);
+  }
+
+  // Outer traction and brake control. The fast loop that catches a single wheel belongs into the motor
+  // controllers. This one lowers the pedals when they ask for more than the tyres can use.
+  void limitSlip(Command& result, bool sessionReset) {
+    const MotionFilter& felt = odometry.sensors;
+    if (sessionReset) pedalScale = 1;
+    pedalScale = felt.slip > slipTarget ? fmaxf(0.25f, pedalScale - 0.05f - 2 * (felt.slip - slipTarget))
+                                        : fminf(1, pedalScale + 0.06f);
+    result.throttle = lroundf(result.throttle * pedalScale);
+    result.brake = lroundf(result.brake * pedalScale);
+    result.grip = trackMap.learned.grip();
+    result.slip = felt.slip;
+    result.pedalLimit = pedalScale;
+    result.health = felt.imuGood << 4;
+    for (int i = 0; i < 4; ++i) result.health |= felt.wheelGood[i] << i;
   }
 
   // Discovery lap: drive the locally visible corridor.

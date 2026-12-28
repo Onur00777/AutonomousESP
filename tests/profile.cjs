@@ -76,6 +76,7 @@ const profile = {
   launchForce: Math.min(4 * torque * TeamCar.motor.ratio / TeamCar.wheelRadius, 1e6), topSpeed,
   dragArea: TeamCar.dragArea, liftArea: TeamCar.liftArea, rolling: TeamCar.rolling,
   grip, lowestGrip: 0.76 * grip, steerRate: TeamCar.steering.rate, steerTime: TeamCar.steering.time,
+  halfTrack: (TeamCar.trackFront + TeamCar.trackRear) / 4, imuAhead: TeamCar.wheelbase - TeamCar.cgToFront, lengthGrip: share,
   understeer, yawTime: delay, rearSlip, discoveryShare: 0.55, reaction: 0.25, steerChoices: 3, highestFactor: 1.04, reachTime: 0.14,
   lineReserve: TeamCar.body.halfWidth + 0.75, noseSwing: TeamCar.body.front ** 2 / 2,
   corridorReserve: TeamCar.body.halfWidth + 0.75, clearWidth: TeamCar.body.halfWidth + 0.45,

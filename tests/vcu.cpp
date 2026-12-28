@@ -18,8 +18,7 @@ int main() {
   while ((byte = std::getchar()) != EOF) {
     if (!decoder.push(uint8_t(byte), scan)) continue;
     uint8_t packet[commandSize];
-    encodeCommand(packet, scan.sequence, driver.drive(scan));
-    std::fwrite(packet, 1, sizeof(packet), stdout);
+    std::fwrite(packet, 1, encodeCommand(packet, scan.sequence, driver.drive(scan)), stdout);
     std::fflush(stdout);
   }
 }

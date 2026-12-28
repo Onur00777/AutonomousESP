@@ -2,10 +2,11 @@
 
 #include "Driver.h"
 
-constexpr int commandSize = 56;
+constexpr int commandSize = 64;  // Largest reply
 
-inline void encodeCommand(uint8_t (&bytes)[commandSize], uint32_t sequence, const Command& command) {
-  memcpy(bytes, "VCU2", 4);
+// VCU2 has 56 bytes. VCU3 answers scans with motion samples and is 8 bytes longer. Returns the size.
+inline int encodeCommand(uint8_t (&bytes)[commandSize], uint32_t sequence, const Command& command) {
+  memcpy(bytes, command.sensing ? "VCU3" : "VCU2", 4);
   const auto clampU16 = [](float v) -> uint16_t {
     const long rounded = lroundf(v);
     return uint16_t(rounded < 0 ? 0 : (rounded > 65535 ? 65535 : rounded));
@@ -29,6 +30,16 @@ inline void encodeCommand(uint8_t (&bytes)[commandSize], uint32_t sequence, cons
     bytes[26 + i * 4] = uint16_t(y);
     bytes[27 + i * 4] = uint16_t(y) >> 8;
   }
-  const uint32_t crc = crc32(bytes, 52);
-  for (int i = 0; i < 4; ++i) bytes[52 + i] = crc >> (8 * i);
+  int size = 52;
+  if (command.sensing) {
+    const uint16_t extra[] = {clampU16(command.grip * 1000), uint16_t(int16_t(lroundf(bound(command.slip, 0, 30) * 1000))),
+                              clampU16(command.pedalLimit * 1000), command.health};
+    for (const uint16_t value : extra) {
+      bytes[size++] = value;
+      bytes[size++] = value >> 8;
+    }
+  }
+  const uint32_t crc = crc32(bytes, size);
+  for (int i = 0; i < 4; ++i) bytes[size++] = crc >> (8 * i);
+  return size;
 }

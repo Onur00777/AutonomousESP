@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 #include <string.h>
+#include "LidarDecoder.h"
 #include "Vehicle.h"
 
 struct TrackedCone {
@@ -19,6 +20,8 @@ class Odometry {
   static constexpr int maxCones = 64;
 
   Vehicle vehicle;
+  MotionFilter sensors;
+  bool sensing = false;  // The last scan came with motion samples
   Pose2D pose = {};
   float distance = 0;
   float requestedBend = 0;  // Mean curvature the steering asked for in the last update, without tyre slip
@@ -26,6 +29,7 @@ class Odometry {
 
   void reset() {
     vehicle = {};
+    sensors.reset();
     pose = {};
     distance = requestedBend = elapsed = 0;
     previousCount = 0;
@@ -43,9 +47,11 @@ class Odometry {
   }
 
   // Updates vehicle speed, global 2D pose, propagates Left/Right cone labels, and retains occluded cones.
-  int update(uint32_t time, Point (&cones)[maxCones], int8_t (&sides)[maxCones], int detectedCount,
+  int update(const LidarScan& scan, Point (&cones)[maxCones], int8_t (&sides)[maxCones], int detectedCount,
              const Input (&replies)[3], float latency, bool& sessionReset) {
+    const uint32_t time = scan.milliseconds;
     sessionReset = false;
+    sensing = scan.hasMotion;
     memset(sides, 0, sizeof(sides));
     uint8_t nextAge[maxCones] = {};
 
@@ -55,6 +61,7 @@ class Odometry {
       initialized = true;
       sessionReset = true;
       previousTime = time;
+      for (int i = 0; sensing && i < motionSamples; ++i) sensors.update(scan.motion[i], 0, 0);
       savePrevious(cones, sides, nextAge, detectedCount);
       return detectedCount;
     }
@@ -71,6 +78,9 @@ class Odometry {
       const float initialSpeed = vehicle.speed;
       vehicle.position = {};
       vehicle.yaw = 0;
+      sensors.begin();
+      const int measured = int(lroundf(dt / motionStep));
+      int consumed = 0;
       const int substeps = dt > 0.06f ? int(fminf(96.0f, ceilf(dt / 0.01f))) : 6;
       const float subDt = dt / substeps;
       for (int i = 0; i < substeps; ++i) {
@@ -81,11 +91,24 @@ class Odometry {
         active.steering = replies[newest + Vehicle::profile().steerScansLate].steering;
         vehicle.advance(since >= 0.20f ? fullBrake : active, subDt);
         requestedBend += vehicle.asked / substeps;
+        // Feed the samples of this substep. Older ones than the packet holds are replaced by its first.
+        while (sensing && consumed < measured && (consumed + 1) * motionStep <= (i + 1) * subDt + 1e-4f) {
+          const int index = motionSamples - measured + consumed++;
+          sensors.update(scan.motion[index < 0 ? 0 : index], vehicle.steering, active.throttle - active.brake);
+        }
+      }
+      if (sensing) {
+        // Measured motion replaces the one that the model expected from the commands.
+        vehicle.speed = sensors.speed;
+        vehicle.position = sensors.position;
+        vehicle.yaw = sensors.yaw;
+        vehicle.asked = sensors.speed > 3 ? sensors.yawRate / sensors.speed : vehicle.asked;
       }
       const float predictedSpeed = vehicle.speed;
       Point relPos = vehicle.position;
       float relYaw = vehicle.yaw;
 
+      float lidarYaw = relYaw;
       if (previousCount >= 4 && detectedCount >= 4) {
         int matchForCurr[maxCones];
         bool prevUsed[maxCones] = {};
@@ -152,7 +175,8 @@ class Odometry {
                                   meanOld.y - (sy * meanNew.x + cy * meanNew.y)};
 
             // EKF-style innovation gating and fusion with kinematic prediction.
-            const float alpha = matches >= 7 ? 0.65f : 0.45f;
+            const float alpha = sensing ? (sensors.imuGood ? 0.2f : 0.5f) : (matches >= 7 ? 0.65f : 0.45f);
+            lidarYaw = icpYaw;
             const float yawInnov = bound(angleDelta(icpYaw, vehicle.yaw), -0.14f, 0.14f);
             const float dxInnov = bound(icpPos.x - vehicle.position.x, -0.35f, 0.35f);
             const float dyInnov = bound(icpPos.y - vehicle.position.y, -0.25f, 0.25f);
@@ -167,7 +191,12 @@ class Odometry {
         const float arcScale = halfTurn > 0.02f ? (halfTurn / sinf(halfTurn)) : 1.0f;
         const float arcDist = stepDist * arcScale;
         const float measuredSpeed = arcDist / dt + 0.5f * (predictedSpeed - initialSpeed);
-        vehicle.speed = fmaxf(0.0f, predictedSpeed + 0.40f * bound(measuredSpeed - predictedSpeed, -2.5f, 2.5f));
+        if (sensing) {
+          sensors.compare(measuredSpeed, lidarYaw, dt);
+          vehicle.speed = sensors.speed;
+        } else {
+          vehicle.speed = fmaxf(0.0f, predictedSpeed + 0.40f * bound(measuredSpeed - predictedSpeed, -2.5f, 2.5f));
+        }
 
         // Retain briefly occluded cones (with their Left/Right labels!) in the current sensor frame.
         const float c = cosf(relYaw), s = sinf(relYaw);

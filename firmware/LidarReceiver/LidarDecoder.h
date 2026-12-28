@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 #include <string.h>
+#include "Motion.h"
 
 inline uint32_t crc32(const uint8_t* bytes, size_t size) {
   uint32_t crc = 0xffffffff;
@@ -19,6 +20,8 @@ struct LidarScan {
   uint32_t milliseconds;
   uint16_t distances[360];
   bool teamCar = false;  // Drive the team car instead of the default one
+  bool hasMotion = false;
+  MotionSample motion[motionSamples];  // At 120 Hz, oldest first. The last one belongs to the scan.
 };
 
 class LidarDecoder {
@@ -30,8 +33,10 @@ class LidarDecoder {
       buffer[0] = byte;
       return false;
     }
-    if (used < sizeof(buffer)) return false;
-    if (crc32(buffer, 732) != read32(732)) {
+    // LDR: scan only, LDS: scan with motion samples
+    const size_t length = used > 2 && buffer[2] == 'S' ? sizeof(buffer) : scanSize;
+    if (used < length) return false;
+    if (crc32(buffer, length - 4) != read32(length - 4)) {
       resync();
       return false;
     }
@@ -42,21 +47,31 @@ class LidarDecoder {
       const int pos = 12 + 2 * i;
       scan.distances[i] = buffer[pos] | (buffer[pos + 1] << 8);
     }
+    scan.hasMotion = length > scanSize;
+    for (int i = 0; scan.hasMotion && i < motionSamples; ++i) {
+      const int pos = scanSize - 4 + 14 * i;
+      MotionSample& m = scan.motion[i];
+      m = {0.01f * read16(pos), 0.01f * read16(pos + 2), 0.001f * read16(pos + 4), {}};
+      for (int k = 0; k < 4; ++k) m.wheel[k] = 0.01f * read16(pos + 6 + 2 * k);
+    }
     used = 0;
     return true;
   }
 
  private:
-  uint8_t buffer[736];
+  static constexpr size_t scanSize = 736;
+  uint8_t buffer[scanSize + 14 * motionSamples];
   size_t used = 0;
 
-  // LDR2: scan for the default car. LDRT: the same for the team car, only if this build knows it.
+  // The last letter is 2 for the default car and T for the team car, only if this build knows it.
   static bool header(const uint8_t* bytes, size_t size) {
 #ifdef TEAM_CAR
-    if (memcmp(bytes, "LDRT", size) == 0) return true;
+    if (memcmp(bytes, "LDRT", size) == 0 || memcmp(bytes, "LDST", size) == 0) return true;
 #endif
-    return memcmp(bytes, "LDR2", size) == 0;
+    return memcmp(bytes, "LDR2", size) == 0 || memcmp(bytes, "LDS2", size) == 0;
   }
+
+  int16_t read16(size_t pos) const { return int16_t(buffer[pos] | (buffer[pos + 1] << 8)); }
 
   uint32_t read32(size_t pos) const {
     uint32_t value = 0;

@@ -19,8 +19,7 @@ int main(int argc, char** argv) {
   while ((byte = std::getchar()) != EOF) {
     if (!decoder.push(uint8_t(byte), scan)) continue;
     uint8_t packet[commandSize];
-    encodeCommand(packet, scan.sequence, driver.drive(scan));
-    std::fwrite(packet, 1, sizeof(packet), stdout);
+    std::fwrite(packet, 1, encodeCommand(packet, scan.sequence, driver.drive(scan)), stdout);
     const Pose2D& p = driver.motion().pose;
     float pose[3] = {p.x, p.y, p.yaw};
     std::fwrite(pose, 4, 3, stdout);

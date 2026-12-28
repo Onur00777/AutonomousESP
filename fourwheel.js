@@ -50,7 +50,7 @@ const FourWheel = (() => {
     function spawn(track) {
       return {
         ...Physics.spawn(track), vx: 0, vy: 0, yawRate: 0, ax: 0, ay: 0, delayed: [],
-        wheels: wheels.map(() => ({ speed: 0, torque: 0, slip: 0, angle: 0, load: mass * gravity / 4, fx: 0, fy: 0 }))
+        imuX: 0, imuY: 0, wheels: wheels.map(() => ({ radius: spec.wheelRadius, speed: 0, torque: 0, slip: 0, angle: 0, load: mass * gravity / 4, fx: 0, fy: 0 }))
       };
     }
 
@@ -127,6 +127,8 @@ const FourWheel = (() => {
         power += w.torque * w.speed;
       });
       const ax = fx / mass, ay = fy / mass;
+      car.rawX = ax;
+      car.rawY = ay;
       car.vx += dt * (ax + car.vy * car.yawRate);
       car.vy += dt * (ay - car.vx * car.yawRate);
       car.yawRate += dt * moment / spec.yawInertia;
@@ -154,10 +156,13 @@ const FourWheel = (() => {
       car.brake = clamp(input.brake, 0, 1);
       const moving = car.speed > 0 || car.elapsed > 0 || car.throttle > 0;
       const previousX = car.x, previousY = car.y;
-      let power = 0;
+      let power = 0, imuX = 0, imuY = 0;
       for (let i = 0; i < substeps; i++) {
         power += advance(car, car.throttle, car.offTrack ? Math.max(car.brake, 0.2) : car.brake, target, dt / substeps) / substeps;
+        imuX += car.rawX / substeps;
+        imuY += car.rawY / substeps;
       }
+      Object.assign(car, { imuX, imuY });  // At the centre of gravity
       car.speed = Math.max(0, car.vx);
       car.power = power > 0 ? power / spec.motor.efficiency : power * spec.motor.efficiency;
       car.peak = Math.max(car.peak, car.speed);

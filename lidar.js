@@ -61,21 +61,29 @@ const Lidar = (() => {
     return (crc ^ 0xffffffff) >>> 0;
   }
 
-  function packet(distances, sequence, milliseconds, teamCar = false) {
-    const bytes = new Uint8Array(16 + count * 2);
+  function packet(distances, sequence, milliseconds, teamCar = false, motion = null) {
+    const end = 12 + count * 2;
+    const bytes = new Uint8Array(end + 4 + (motion ? motion.length * 14 : 0));
     const view = new DataView(bytes.buffer);
-    bytes.set([0x4c, 0x44, 0x52, teamCar ? 0x54 : 0x32]); // LDR2, or LDRT for the team car
+    // LDR2 or, for the team car, LDRT. With motion samples LDS2 and LDST.
+    bytes.set([0x4c, 0x44, motion ? 0x53 : 0x52, teamCar ? 0x54 : 0x32]);
     view.setUint32(4, sequence, true);
     view.setUint32(8, milliseconds, true);
     for (let i = 0; i < count; i++) view.setUint16(12 + 2 * i, distances[i], true);
-    view.setUint32(732, crc32(bytes.subarray(0, 732)), true);
+    motion?.forEach((sample, i) => {
+      const values = [sample.ax * 100, sample.ay * 100, sample.yawRate * 1000, ...sample.wheels.map(speed => speed * 100)];
+      values.forEach((value, k) => view.setInt16(end + i * 14 + k * 2, Math.max(-32767, Math.min(32767, Math.round(value))), true));
+    });
+    view.setUint32(bytes.length - 4, crc32(bytes.subarray(0, bytes.length - 4)), true);
     return bytes;
   }
 
   function decodeCommand(bytes) {
-    if (bytes.length !== 56 || bytes[0] !== 86 || bytes[1] !== 67 || bytes[2] !== 85 || bytes[3] !== 50) return null;
+    // VCU3 answers a scan with motion samples and adds what the board makes of them.
+    const extended = bytes[3] === 51;
+    if (bytes.length !== (extended ? 64 : 56) || bytes[0] !== 86 || bytes[1] !== 67 || bytes[2] !== 85 || (bytes[3] !== 50 && !extended)) return null;
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
-    if (crc32(bytes.subarray(0, 52)) !== view.getUint32(52, true)) return null;
+    if (crc32(bytes.subarray(0, bytes.length - 4)) !== view.getUint32(bytes.length - 4, true)) return null;
     const steering = view.getInt16(8, true) / 1000;
     const throttle = view.getUint16(10, true) / 1000;
     const brake = view.getUint16(12, true) / 1000;
@@ -91,7 +99,11 @@ const Lidar = (() => {
       sequence: view.getUint32(4, true), steering, throttle, brake,
       target: { x: view.getInt16(14, true) / 1000, y: view.getInt16(16, true) / 1000 },
       cones: rawCones & 0x7fff, mapped: (rawCones & 0x8000) !== 0, line,
-      speed: view.getUint16(20, true) / 1000, targetSpeed: view.getUint16(22, true) / 1000
+      speed: view.getUint16(20, true) / 1000, targetSpeed: view.getUint16(22, true) / 1000,
+      motion: extended ? {
+        grip: view.getUint16(52, true) / 1000, slip: view.getInt16(54, true) / 1000, limit: view.getUint16(56, true) / 1000,
+        wheels: [0, 1, 2, 3].map(i => (bytes[58] >> i & 1) === 1), imu: (bytes[58] >> 4 & 1) === 1
+      } : null
     };
   }
 

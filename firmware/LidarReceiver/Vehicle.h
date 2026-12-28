@@ -33,6 +33,9 @@ struct VehicleProfile {
   float yawTime = 0;     // Delay of the turning behind the steering, s
   bool sharedGrip = false;  // Braking takes grip away from cornering. In physics.js cornering always comes first.
   float rearSlip = 0;    // Slip angle of the rear axle per lateral acceleration, rad s^2/m
+  float halfTrack = 0.6f;  // Half the distance between the wheels of an axle
+  float imuAhead = 0;      // Distance of the IMU ahead of the rear axle
+  float lengthGrip = 1;    // Tyre friction along the car relative to the one in a corner
   // Room the body needs beside the line: racing line, its nose swing per curvature, and discovery lap.
   float lineReserve = 1.27f, noseSwing = 1.2f, corridorReserve = 1.35f, clearWidth = 1.12f;
   float lateralShare = 0.955f, driveShare = 0.98f, brakeShare = 0.94f;  // Of the grip, before learning

@@ -1,4 +1,5 @@
-// Closed-loop runs of the team car on many tracks at once. Needs private/ist27.js and a vcu built with Ist27.h.
+// Closed-loop runs of either car on many tracks at once. The team car needs private/ist27.js and a vcu built with Ist27.h.
+// --car standard|team, --sensors off, --fault wheel|stuck|imu (after 8 s), --slip off (the car's own slip control)
 // node tests/team.cjs ./vcu [--tracks 1-100] [--laps 5] [--delay 25-42] [--loss 1] [--grip 1] [--level hard] [--trace seed]
 const { fork, spawn } = require("node:child_process");
 const fs = require("node:fs");
@@ -15,26 +16,30 @@ const [first, last] = range(option("tracks", "1-100"));
 const laps = Number(option("laps", 5)), loss = Number(option("loss", 1)) / 100, friction = Number(option("grip", 1));
 const [least, most] = range(option("delay", "25-42"));
 const levels = option("level") ? [option("level")] : ["easy", "medium", "hard"];
-const trace = option("trace");
+const trace = option("trace"), team = option("car", "team") === "team", sensing = option("sensors", "on") === "on";
+const fault = option("fault"), faultAt = Number(option("after", 8));
 
 function load() {
   const read = name => fs.readFileSync(path.join(__dirname, "..", name), "utf8");
-  const source = ["track.js", "physics.js", "lidar.js", "fourwheel.js", "private/ist27.js"].map(read).join("\n");
-  return vm.runInNewContext(source + "\n({ Track, Physics, Lidar, FourWheel, TeamCar })");
+  const source = ["track.js", "physics.js", "lidar.js", "sensors.js", ...(team ? ["fourwheel.js", "private/ist27.js"] : [])].map(read).join("\n");
+  return vm.runInNewContext(source + (team ? "\n({ Track, Physics, Lidar, Sensors, FourWheel, TeamCar })" : "\n({ Track, Physics, Lidar, Sensors })"));
 }
 
 async function work(jobs, report) {
-  const { Track, Lidar, FourWheel, TeamCar } = load();
-  const model = FourWheel.create({ ...TeamCar, friction });
+  const { Track, Physics, Lidar, Sensors, FourWheel, TeamCar } = load();
+  const model = team ? FourWheel.create({ ...TeamCar, friction, ...(option("slip") === "off" ? { slipControl: false } : {}) }) : Physics;
+  const body = team ? TeamCar.body : { halfWidth: 0.6, front: 1.5, rear: 1.1 };
+  if (!team) Physics.vehicle.grip *= friction;
   const vcu = spawn(process.argv[2]);
   let buffer = Buffer.alloc(0), wake = null, sequence = 0;
   vcu.stdout.on("data", chunk => { buffer = buffer.length ? Buffer.concat([buffer, chunk]) : chunk; wake?.(); });
-  async function exchange(distances, time) {
-    const packet = Lidar.packet(distances, sequence++ >>> 0, time, true);
+  const reply = sensing ? 64 : 56;
+  async function exchange(distances, time, motion) {
+    const packet = Lidar.packet(distances, sequence++ >>> 0, time, team, motion);
     vcu.stdin.write(packet);
-    while (buffer.length < 56) await new Promise(resolve => { wake = resolve; });
-    const command = Lidar.decodeCommand(buffer.subarray(0, 56));
-    buffer = buffer.subarray(56);
+    while (buffer.length < reply) await new Promise(resolve => { wake = resolve; });
+    const command = Lidar.decodeCommand(buffer.subarray(0, reply));
+    buffer = buffer.subarray(reply);
     return command;
   }
   for (const { level, seed } of jobs) {
@@ -43,6 +48,8 @@ async function work(jobs, report) {
     let state = seed;
     const random = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296;
     const run = { level, seed, times: [], contacts: [], gap: [], result: "ok", mapped: false, slide: 0, where: [] };
+    const sensors = Sensors.create(random);
+    let speedError = 0, scans = 0, lowest = 9;
     const pending = [], touched = new Set();
     let active = { steering: 0, throttle: 0, brake: 1 }, answered = 0, arrival = 0, lap = 0;
     run.gap[0] = 9;
@@ -52,19 +59,22 @@ async function work(jobs, report) {
       if (tick % 6 === 0) {
         const lost = random() < loss, scan = Lidar.scan(track.cones, car, true, random);
         if (!lost || random() < 0.5) {
-          const command = await exchange(scan, tick / 6 * 50);
+          const command = await exchange(scan, tick / 6 * 50, sensing ? sensors.latest(car) : null);
+          if (car.elapsed > 1) { speedError += (command.speed - car.speed) ** 2; scans++; }
+          if (command.motion) lowest = Math.min(lowest, command.motion.grip);
           if (!lost) {
             arrival = Math.max(arrival, tick + Math.round((least + random() * (most - least)) * 0.12));
             pending.push({ at: arrival, tick, command });
           }
           run.mapped ||= command.mapped;
           if (trace) console.log(tick / 6, "lap" + (car.laps + 1), "v", car.speed.toFixed(1), "est", command.speed.toFixed(1), "tgt", command.targetSpeed.toFixed(1),
-            "st", command.steering.toFixed(2), "thr", command.throttle.toFixed(2), "br", command.brake.toFixed(2), "ay", car.ay.toFixed(1), "off", nearest(track, car).toFixed(2),
-            "slip", Math.max(...car.wheels.map(w => Math.abs(w.slip))).toFixed(2), "beta", (Math.atan2(car.vy, Math.max(1, car.vx)) * 57.3).toFixed(1), command.mapped ? "map" : "");
+            "st", command.steering.toFixed(2), "thr", command.throttle.toFixed(2), "br", command.brake.toFixed(2), "ay", (car.ay || 0).toFixed(1), "off", nearest(track, car).toFixed(2),
+            ...(team ? ["slip", Math.max(...car.wheels.map(w => Math.abs(w.slip))).toFixed(2), "beta", (Math.atan2(car.vy, Math.max(1, car.vx)) * 57.3).toFixed(1)] : []), command.mapped ? "map" : "", command.motion ? `mu ${command.motion.grip.toFixed(2)} s ${command.motion.slip.toFixed(2)} lim ${command.motion.limit.toFixed(2)} ${command.motion.wheels.map(Number).join("")}${Number(command.motion.imu)}` : "");
         }
       }
       while (pending.length && pending[0].at <= tick) ({ command: active, tick: answered } = pending.shift());
       model.step(track, car, tick - answered > 24 ? { steering: 0, throttle: 0, brake: 1 } : active, 1 / 120);
+      if (sensing) sensors.read(car, 1 / 120, fault && car.elapsed > faultAt ? fault : null);
       if (car.offTrack) { run.result = "off in lap " + (car.laps + 1); break; }
       if (car.laps > lap) {
         run.times.push(car.elapsed - run.times.reduce((a, b) => a + b, 0));
@@ -74,18 +84,18 @@ async function work(jobs, report) {
         touched.clear();
       }
       if (tick % 2) continue;
-      run.slide = Math.max(run.slide, Math.abs(Math.atan2(car.vy, Math.max(3, car.vx))));
-      const c = Math.cos(car.heading), s = Math.sin(car.heading), body = TeamCar.body;
+      if (team) run.slide = Math.max(run.slide, Math.abs(Math.atan2(car.vy, Math.max(3, car.vx))));
+      const c = Math.cos(car.heading), s = Math.sin(car.heading);
       track.cones.forEach((cone, k) => {
         const dx = cone.x - car.x, dy = cone.y - car.y;
         if (Math.abs(dx) > 4 || Math.abs(dy) > 4) return;
         const x = c * dx + s * dy, y = Math.abs(c * dy - s * dx);
         const gap = Math.hypot(Math.max(0, x - body.front, -body.rear - x), Math.max(0, y - body.halfWidth)) - 0.16;
         run.gap[lap] = Math.min(run.gap[lap], gap);
-        if (gap < 0 && !touched.has(k)) { touched.add(k); run.contacts[lap]++; run.where.push([lap + 1, x, c * dy - s * dx, car.steering, car.speed, car.ay].map(value => Number(value.toFixed(2)))); }
+        if (gap < 0 && !touched.has(k)) { touched.add(k); run.contacts[lap]++; run.where.push([lap + 1, x, c * dy - s * dx, car.steering, car.speed, car.ay || 0].map(value => Number(value.toFixed(2)))); }
       });
     }
-    report(run);
+    report({ ...run, speedError: speedError / Math.max(1, scans), lowest });
   }
   vcu.stdin.end();
 }
@@ -105,7 +115,7 @@ function print(runs) {
     });
     console.log(`${level.padEnd(6)} ${mine.length} runs | not finished ${bad.length} (lap 2+: ${bad.filter(run => run.times.length).length}) | contacts lap 1: ${sum(mine.map(run => run.contacts[0]))}, ` +
       `lap 2+: ${sum(later)} (${later.filter(Boolean).length} runs) | min gap lap 2+: ${Math.min(...mine.flatMap(run => run.gap.slice(1))).toFixed(2)} m | not mapped ${mine.filter(run => !run.mapped).length} | ` +
-      `largest slide ${(Math.max(...mine.map(run => run.slide)) * 57.3).toFixed(0)} deg\n       lap time ${times.join(" ")}`);
+      `speed error ${Math.sqrt(sum(mine.map(run => run.speedError)) / mine.length).toFixed(2)} m/s | lowest grip felt ${(sum(mine.map(run => run.lowest)) / mine.length).toFixed(2)} | largest slide ${(Math.max(...mine.map(run => run.slide)) * 57.3).toFixed(0)} deg\n       lap time ${times.join(" ")}`);
     if (option("where")) console.log("       contacts [lap, cone x, cone y, steering, speed, ay]: " + mine.flatMap(run => run.where.map(w => run.seed + ":" + w.join())).slice(0, 40).join("  "));
     if (bad.length) console.log("       " + bad.slice(0, 14).map(run => run.seed + " " + run.result).join(", "));
   }
