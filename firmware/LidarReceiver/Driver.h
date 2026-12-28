@@ -3,6 +3,7 @@
 #include "ConeNet.h"
 #include "Corridor.h"
 #include "KnownLayout.h"
+#include "Mpc.h"
 #include "LidarDecoder.h"
 #include "Odometry.h"
 #include "TrackMap.h"
@@ -45,6 +46,7 @@ class Driver {
     int count = odometry.update(scan, cones, coneSides, hits, looks,
                                       replies, linkLatency, sessionReset);
     if (sessionReset) {
+      mpc.forget();
       for (Input& reply : replies) reply = fullBrake;
       corridor.observedWidth = 4.5f;
       filteredLimit = 0;
@@ -62,6 +64,7 @@ class Driver {
     else trackMap.localize(odometry.pose, odometry.distance, cones, coneSides, hits);
     if (trackMap.lost()) {
       trackMap.reset();
+      mpc.pause();
       startLine = seenFrom(odometry.pose, startLine);
       odometry.rebase();
       travelledTo = {};
@@ -122,7 +125,10 @@ class Driver {
         // At speed the nose points into the corner, because the rear axle slides a little.
         reference.heading -= Vehicle::profile().rearSlip * ahead.speed * ahead.speed * reference.curvature;
         slowForFinish(reference);
-        followLine(result, reference);
+        // A car that turns the moment it steers gains nothing from the model.
+        const bool planned = Vehicle::profile().sharedGrip;
+        if (planned) planAhead(trackMap.exactReference());
+        followLine(result, reference, planned);
         trackMap.learned.observeTracking(trackMap.progress(), reference.lateral, reference.heading,
                                          ahead.speed - reference.speed);
       } else {
@@ -169,6 +175,8 @@ class Driver {
   int rememberedAge = 0;
   static constexpr float slipTarget = 0.13f;
   float pedalScale = 1;
+  PathMpc mpc;
+  float bend = 0, runsWide = 0;  // Curvature from the model, and how far from the line it expects to get
   bool recognizing = false;
   int wideScans = 0;
   KnownLayout layout;
@@ -365,13 +373,40 @@ class Driver {
 
   // Curvature feedforward with critically damped error feedback, plus feedforward of the profile's
   // acceleration. The map profile already accounts for motor power, drag, downforce and grip.
-  void followLine(Command& result, const TrackMap::Reference& ref) const {
+  // Look one second along the racing line and let the model choose the steering.
+  void planAhead(const TrackMap::Reference& ref) {
+    const VehicleProfile& car = Vehicle::profile();
+    float way = 0, v = ahead.speed;
+    for (int k = 0; k < PathMpc::horizon; ++k) {
+      const TrackMap::TrackNode node = trackMap.lineAhead(way + 0.5f * v * PathMpc::dt);
+      // The speed follows the profile. A car that is too fast gets there by braking.
+      const float next = fmaxf(3, v + bound(node.speed - v, -12 * PathMpc::dt, 8 * PathMpc::dt));
+      const float weight = 9.81f + 0.6125f * car.liftArea * v * v / car.mass;
+      const float pedal = car.sharedGrip ? fminf(0.8f, fabsf(next - v) / PathMpc::dt / (ahead.grip * weight)) : 0;
+      mpc.path[k] = {node.curvature, fmaxf(3, v), 0.985f * ahead.grip * weight * sqrtf(1 - pedal * pedal) / fmaxf(9, v * v)};
+      way += v * PathMpc::dt;
+      v = next;
+    }
+    const float wheels = tanf(ahead.steering) / (car.wheelbase + car.understeer * ahead.speed * ahead.speed);
+    const float driven = car.yawTime > 0 ? ahead.asked : wheels;
+    const float last = tanf(replies[0].steering) / (car.wheelbase + car.understeer * ahead.speed * ahead.speed);
+    const PathMpc::Start start = {ref.lateral, ref.heading, driven, wheels, last};
+    mpc.learn(start, trackMap.lineAhead(0).curvature, ahead.speed, odometry.elapsed);
+    bend = mpc.solve(start, runsWide);
+  }
+
+  void followLine(Command& result, const TrackMap::Reference& ref, bool planned = false) const {
     const float v = ahead.speed;
     const float reach = 2.2f + Vehicle::profile().reachTime * v;
-    const float curvature = ref.curvature - ref.lateral / (reach * reach) - 1.8f * sinf(ref.heading) / reach;
+    const float curvature = planned ? bend
+                                    : ref.curvature - ref.lateral / (reach * reach) - 1.8f * sinf(ref.heading) / reach;
 
     // Slow down while far from the line: the profile is only valid on it.
-    const float target = ref.speed * (1 - 0.25f * bound(fabsf(ref.lateral) - 0.35f, 0.0f, 1.0f));
+    // The model also says when the car will run wide at this speed, before it does.
+    // On a slippery track the model knows less, so take less.
+    const float room = !planned ? 0.35f : trackMap.learned.grip() < 0.95f * GripLearner::nominal() ? 0.15f : 0.25f;
+    const float off = planned ? fmaxf(fabsf(ref.lateral), runsWide) : fabsf(ref.lateral);
+    const float target = ref.speed * (1 - (planned ? 0.5f : 0.25f) * bound(off - room, 0.0f, 1.0f));
     const float pressure = 0.6125f * v * v;
     const VehicleProfile& car = Vehicle::profile();
     const float load = car.mass * 9.81f + car.liftArea * pressure;

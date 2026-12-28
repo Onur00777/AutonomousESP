@@ -114,6 +114,12 @@ Bilgisayardaki testler tek iş parçacığıyla çalışır ve her taramadan son
 
 Plan, düşen tutunmaya hemen uyar, yükselene turda bir kez. Tahmin, lastikler tuttukça yavaşça yükselir. Onu sürekli izleyen bir plan aracı kaydırır.
 
+### Öngörülü kontrol (MPC)
+
+Takım aracında hızlı turların direksiyonunu `Mpc.h` seçer. Standart araç gecikmesiz döndüğü için modelden kazanmaz ve eski kontrolü kullanır. Aracın modelini 1 saniye (20 adım) ileri sarar ve çizgiye en yakın kalan direksiyon dizisini hesaplar. Direksiyon ve lastik gecikmesi, arka aksın kayması ve tutunma sınırı modelin içindedir. Yalnızca ilk adım uygulanır, sonraki tarama yeniden hesaplar. Model çizgiden taşacağını görürse hız önceden düşer. Arka aksın kaymasını ve dönüş miktarını araç sürerken ölçüp düzeltir.
+
+Çizgi araması kukalara yakınlığı da maliyete katar, hız profili de S virajında yön değiştirmenin zaman aldığını bilir.
+
 ## Yapay zekâ ile koni tanıma
 
 Pistin çevresindeki insan, lastik, bariyer, ot, direk ve kutular da LiDAR'a yankı verir. Kart, taramadaki her nokta kümesini küçük bir sinir ağına sorar: 12 girdi, 16 ve 8 nöronluk iki katman, tek çıktı. Toplam 353 ağırlık vardır ve hesap 8 bit tam sayılarla yapılır. Karar tek taramayla verilmez, aynı kümenin kanıtı taramalar boyunca toplanır. Koni sayılmayan kümeler haritaya ve koridora girmez, ama konum kestirimi onları izlemeyi sürdürür.

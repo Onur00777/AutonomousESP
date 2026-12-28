@@ -160,6 +160,7 @@ class TrackMap {
                 old.speed - out.speed, old.accel - out.accel};
       blend = valid ? 1.0f : 0.0f;
     }
+    exact = out;
     if (blend > 0) {
       out.lateral += blend * offset.lateral;
       out.heading += blend * offset.heading;
@@ -183,6 +184,13 @@ class TrackMap {
     out.accel *= drop;
     return valid;
   }
+
+  // The last reference without the fading after a new line. A controller that looks ahead plans that move itself, and
+  // would be misled by errors that are not there.
+  const Reference& exactReference() const { return exact; }
+
+  // The line this far ahead of the last reference.
+  TrackNode lineAhead(float metres) const { return sampleStation(lastStation + metres); }
 
   // Way along the lap from the last reference to its start.
   float toStart() const { return trackLength - lastStation; }
@@ -434,7 +442,7 @@ class TrackMap {
   int raiseIn = 0;
   float lapGrip = GripLearner::nominal();
   float lastStation = 0;
-  Reference offset = {};
+  Reference offset = {}, exact = {};
   float blend = 0;
   float profileGrip = GripLearner::nominal(), draftGrip = GripLearner::nominal(), planGrip = GripLearner::nominal();
 
