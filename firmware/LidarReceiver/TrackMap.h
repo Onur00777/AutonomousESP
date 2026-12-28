@@ -160,6 +160,9 @@ class TrackMap {
     return valid;
   }
 
+  // Way along the lap from the last reference to its start.
+  float toStart() const { return trackLength - lastStation; }
+
   // Position of the last reference along the lap, 0 to 1.
   float progress() const { return lastStation / trackLength; }
 

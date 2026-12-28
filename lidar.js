@@ -61,14 +61,15 @@ const Lidar = (() => {
     return (crc ^ 0xffffffff) >>> 0;
   }
 
-  function packet(distances, sequence, milliseconds, teamCar = false, motion = null) {
+  function packet(distances, sequence, milliseconds, teamCar = false, motion = null, mission = 0) {
     const end = 12 + count * 2;
     const bytes = new Uint8Array(end + 4 + (motion ? motion.length * 14 : 0));
     const view = new DataView(bytes.buffer);
     // LDR2 or, for the team car, LDRT. With motion samples LDS2 and LDST.
     bytes.set([0x4c, 0x44, motion ? 0x53 : 0x52, teamCar ? 0x54 : 0x32]);
     view.setUint32(4, sequence, true);
-    view.setUint32(8, milliseconds, true);
+    // 24 bits of time, then the mission byte of missions.js
+    view.setUint32(8, (milliseconds & 0xffffff | mission << 24) >>> 0, true);
     for (let i = 0; i < count; i++) view.setUint16(12 + 2 * i, distances[i], true);
     motion?.forEach((sample, i) => {
       const values = [sample.ax * 100, sample.ay * 100, sample.yawRate * 1000, ...sample.wheels.map(speed => speed * 100)];
@@ -102,7 +103,8 @@ const Lidar = (() => {
       speed: view.getUint16(20, true) / 1000, targetSpeed: view.getUint16(22, true) / 1000,
       motion: extended ? {
         grip: view.getUint16(52, true) / 1000, slip: view.getInt16(54, true) / 1000, limit: view.getUint16(56, true) / 1000,
-        wheels: [0, 1, 2, 3].map(i => (bytes[58] >> i & 1) === 1), imu: (bytes[58] >> 4 & 1) === 1
+        wheels: [0, 1, 2, 3].map(i => (bytes[58] >> i & 1) === 1), imu: (bytes[58] >> 4 & 1) === 1,
+        finished: (bytes[58] >> 5 & 1) === 1, laps: bytes[59] & 63
       } : null
     };
   }

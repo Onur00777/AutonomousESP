@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Corridor.h"
+#include "KnownLayout.h"
 #include "LidarDecoder.h"
 #include "Odometry.h"
 #include "TrackMap.h"
@@ -15,7 +16,7 @@ struct Command {
   // Only with motion samples
   bool sensing;
   float grip, slip, pedalLimit;
-  uint8_t health;  // Bits 0-3: wheel sensors in use, bit 4: IMU in use
+  uint16_t health;  // Bits 0-3: wheel sensors in use, 4: IMU in use, 5: mission finished, 8-13: laps driven
 };
 
 class Driver {
@@ -39,10 +40,17 @@ class Driver {
       corridor.observedWidth = 4.5f;
       filteredLimit = 0;
       trackMap.reset();
+      lapsDriven = 0;
+      leftStart = finished = false;
+      startLine = {};
+      stopAt = 1e9f;
+      odometry.pose = layout.begin(Mission(scan.mission));
     }
-    trackMap.localize(odometry.pose, odometry.distance, cones, coneSides, hits);
+    if (layout.active()) layout.correct(odometry.pose, cones, hits);
+    else trackMap.localize(odometry.pose, odometry.distance, cones, coneSides, hits);
     if (trackMap.lost()) {
       trackMap.reset();
+      startLine = seenFrom(odometry.pose, startLine);
       odometry.rebase();
       travelledTo = {};
     }
@@ -66,6 +74,7 @@ class Driver {
     for (int k = late - 1; k >= 0; --k) {
       for (int i = 0; i < 4; ++i) ahead.advance({replies[k].steering, replies[0].throttle, replies[0].brake}, 0.05f / 4);
     }
+    if (layout.active()) return remember(driveLayout(hits), sessionReset);
     findCorridor(count, sessionReset);
     odometry.updateSides(coneSides, count);
     trackMap.update(odometry.pose, odometry.distance, cones, coneSides, hits, corridor);
@@ -77,6 +86,7 @@ class Driver {
                               pose.y + s * ahead.position.x + c * ahead.position.y, pose.yaw + ahead.yaw};
     const bool attackMode = trackMap.reference(aheadPose, ahead.speed, reference) &&
                             trackMap.extractCorridor(odometry.pose, vehicle.speed, corridor);
+    if (scan.mission == uint8_t(Mission::laps)) countLaps(scan.laps, attackMode);
     Command result = {};
     result.cones = uint16_t(hits) | (attackMode ? 0x8000u : 0u);
     result.speed = vehicle.speed;
@@ -92,6 +102,7 @@ class Driver {
         filteredLimit = 0;
         // At speed the nose points into the corner, because the rear axle slides a little.
         reference.heading -= Vehicle::profile().rearSlip * ahead.speed * ahead.speed * reference.curvature;
+        slowForFinish(reference);
         followLine(result, reference);
         trackMap.learned.observeTracking(trackMap.progress(), reference.lateral, reference.heading,
                                          ahead.speed - reference.speed);
@@ -99,7 +110,16 @@ class Driver {
         explore(result, goal, bend, count);
       }
     }
-    if (!corridor.count) stopOnArc(result);
+    if (!corridor.count || finished) stopOnArc(result);
+    return remember(result, sessionReset);
+  }
+
+  const TrackMap& map() const { return trackMap; }
+  const Odometry& motion() const { return odometry; }
+
+ private:
+  // Last steps for every reply: sensor feedback, and keeping it for the next prediction.
+  Command remember(Command result, bool sessionReset) {
     result.sensing = odometry.sensing;
     if (odometry.sensing) limitSlip(result, sessionReset);
     replies[2] = replies[1];
@@ -108,10 +128,6 @@ class Driver {
     return result;
   }
 
-  const TrackMap& map() const { return trackMap; }
-  const Odometry& motion() const { return odometry; }
-
- private:
   // Scan transmission, planning, USB and one browser frame. Tested against 0-67 ms.
   static constexpr float linkLatency = 0.035f;
 
@@ -129,11 +145,77 @@ class Driver {
   static constexpr float slipTarget = 0.13f;
   float pedalScale = 1;
   int wideScans = 0;
-  float lastAsked = 0;
+  KnownLayout layout;
+  Pose2D startLine = {};  // In the frame of the map, which begins anew when a map is given up
+  int lapsDriven = 0;
+  bool leftStart = false, finished = false;
+  float stopAt = 1e9f;    // Distance left to the point where the car has to stand still
+  float lastAsked = 0, finishedAt = 0;
   Pose2D lastPose = {};
 
   static float lookahead(float speed, float bend) {
     return bound((3.0f + 0.28f * speed) / (1 + 4.0f * bend), 2.5f, 9.5f);
+  }
+
+  // A pose of the same frame as seen from another one.
+  static Pose2D seenFrom(const Pose2D& from, const Pose2D& pose) {
+    const float c = cosf(from.yaw), s = sinf(from.yaw), dx = pose.x - from.x, dy = pose.y - from.y;
+    return {c * dx + s * dy, c * dy - s * dx, angleDelta(pose.yaw, from.yaw)};
+  }
+
+  float stopDecel() const { return 0.55f * ahead.grip * Vehicle::profile().lengthGrip * 9.81f; }
+  float stopSpeed() const { return stopAt < 1e8f ? sqrtf(2 * stopDecel() * fmaxf(0, stopAt)) : 1e3f; }
+
+  void slowForFinish(TrackMap::Reference& reference) const {
+    if (stopSpeed() >= reference.speed) return;
+    reference.speed = stopSpeed();
+    reference.accel = -stopDecel();
+  }
+
+  // Counts laps where the car started and brings it to a stop behind the line after the last one.
+  void countLaps(int wanted, bool mapped) {
+    constexpr float runOut = 23;  // Behind the line; the rules allow 30 m
+    const Pose2D at = seenFrom(startLine, odometry.pose);
+    const bool near = fabsf(at.y) < 5 && fabsf(at.yaw) < 1.2f && fabsf(at.x) < 30;
+    if (hypotf(at.x, at.y) > 40) leftStart = true;
+    if (leftStart && near && at.x >= 0) {
+      leftStart = false;
+      ++lapsDriven;
+      if (wanted && lapsDriven == wanted) finishedAt = odometry.distance - at.x;
+    }
+    if (!wanted) return;
+    if (lapsDriven >= wanted) {
+      stopAt = finishedAt + runOut - odometry.distance;
+    } else if (lapsDriven == wanted - 1 && leftStart) {
+      // Before the line the way to it is known from the map, or by sight on the last metres.
+      if (mapped) stopAt = trackMap.toStart() + runOut;
+      else stopAt = near && at.x < 0 ? runOut - at.x : 1e9f;
+    }
+    if (lapsDriven >= wanted && (stopAt < 0.5f || ahead.speed < 0.4f)) finished = true;
+  }
+
+  // Acceleration and Skidpad: the line is known, so there is nothing to search for.
+  Command driveLayout(int hits) {
+    const Pose2D& pose = odometry.pose;
+    const float c = cosf(pose.yaw), s = sinf(pose.yaw);
+    const Pose2D at = {pose.x + c * ahead.position.x - s * ahead.position.y,
+                       pose.y + s * ahead.position.x + c * ahead.position.y, pose.yaw + ahead.yaw};
+    TrackMap::Reference reference = layout.reference(at, ahead.speed, ahead.grip);
+    Command result = {};
+    result.cones = uint16_t(hits) | 0x8000u;
+    result.speed = odometry.vehicle.speed;
+    reference.heading -= Vehicle::profile().rearSlip * ahead.speed * ahead.speed * reference.curvature;
+    followLine(result, reference);
+    // A drag race: ask for everything and leave the slip to the motor controllers.
+    if (layout.launching() && reference.accel >= 0) result.throttle = 1000;
+    if (layout.arrived() && ahead.speed < 0.6f) finished = true;
+    if (finished) stopOnArc(result);
+    for (int i = 0; i < Corridor::capacity; ++i) {
+      const Pose2D p = seenFrom(pose, layout.line(layout.progress() + 2.5f * (i + 1)));
+      result.line[i] = {p.x, p.y};
+    }
+    result.target = result.line[1];
+    return result;
   }
 
   // The way is lost. Straightening the wheels would leave the road at the next bend, and braking with all the
@@ -185,6 +267,7 @@ class Driver {
     result.pedalLimit = pedalScale;
     result.health = felt.imuGood << 4;
     for (int i = 0; i < 4; ++i) result.health |= felt.wheelGood[i] << i;
+    result.health |= finished << 5 | (lapsDriven & 63) << 8;
   }
 
   // Discovery lap: drive the locally visible corridor.
@@ -200,6 +283,7 @@ class Driver {
       // Bound the upward recovery rate so one-frame far-gate dropouts never cause gas-brake pumping.
       filteredLimit = fminf(rawLimit, fmaxf(ahead.speed + 1.8f, filteredLimit + 0.55f));
     }
+    if (stopSpeed() < filteredLimit) filteredLimit = stopSpeed();
     float accelFF = 0.0f;
     if (corridor.count >= 2) {
       const float v0 = corridor.gates[0].speed;

@@ -1,6 +1,7 @@
 // Closed-loop runs of either car on many tracks at once. The team car needs private/ist27.js and a vcu built with Ist27.h.
 // --missing N (cones gone from the start), --knock N (knocked over after the first lap), --hits on (touched cones fall over)
 // --cut S (no reply reaches the car for S seconds, about every 6 s), --halt straight (steer straight ahead then)
+// --mission autocross|trackdrive|acceleration|skidpad (the referee of missions.js judges it)
 // --car standard|team, --sensors off, --fault wheel|stuck|imu (after 8 s), --slip off (the car's own slip control)
 // node tests/team.cjs ./vcu [--tracks 1-100] [--laps 5] [--delay 25-42] [--loss 1] [--grip 1] [--level hard] [--trace seed]
 const { fork, spawn } = require("node:child_process");
@@ -17,20 +18,21 @@ const range = text => { const [a, b = a] = String(text).split("-").map(Number); 
 const [first, last] = range(option("tracks", "1-100"));
 const laps = Number(option("laps", 5)), loss = Number(option("loss", 1)) / 100, friction = Number(option("grip", 1));
 const [least, most] = range(option("delay", "25-42"));
-const levels = option("level") ? [option("level")] : ["easy", "medium", "hard"];
+const levels = ["acceleration", "skidpad"].includes(option("mission")) ? [option("mission")] : option("level") ? [option("level")] : ["easy", "medium", "hard"];
 const trace = option("trace"), team = option("car", "team") === "team", sensing = option("sensors", "on") === "on";
 const missing = Number(option("missing", 0)), knocked = Number(option("knock", 0)), hits = option("hits") === "on";
 const cut = Number(option("cut", 0)), straight = option("halt") === "straight";
+const mission = option("mission", "free");
 const fault = option("fault"), faultAt = Number(option("after", 8));
 
 function load() {
   const read = name => fs.readFileSync(path.join(__dirname, "..", name), "utf8");
-  const source = ["track.js", "physics.js", "lidar.js", "sensors.js", "cones.js", ...(team ? ["fourwheel.js", "private/ist27.js"] : [])].map(read).join("\n");
-  return vm.runInNewContext(source + (team ? "\n({ Track, Physics, Lidar, Sensors, Cones, FourWheel, TeamCar })" : "\n({ Track, Physics, Lidar, Sensors, Cones })"));
+  const source = ["track.js", "physics.js", "lidar.js", "sensors.js", "cones.js", "missions.js", ...(team ? ["fourwheel.js", "private/ist27.js"] : [])].map(read).join("\n");
+  return vm.runInNewContext(source + (team ? "\n({ Track, Physics, Lidar, Sensors, Cones, Missions, FourWheel, TeamCar })" : "\n({ Track, Physics, Lidar, Sensors, Cones, Missions })"));
 }
 
 async function work(jobs, report) {
-  const { Track, Physics, Lidar, Sensors, Cones, FourWheel, TeamCar } = load();
+  const { Track, Physics, Lidar, Sensors, Cones, Missions, FourWheel, TeamCar } = load();
   const model = team ? FourWheel.create({ ...TeamCar, friction, ...(option("slip") === "off" ? { slipControl: false } : {}) }) : Physics;
   const body = team ? TeamCar.body : { halfWidth: 0.6, front: 1.5, rear: 1.1 };
   if (!team) Physics.vehicle.grip *= friction;
@@ -39,7 +41,7 @@ async function work(jobs, report) {
   vcu.stdout.on("data", chunk => { buffer = buffer.length ? Buffer.concat([buffer, chunk]) : chunk; wake?.(); });
   const reply = sensing ? 64 : 56;
   async function exchange(distances, time, motion) {
-    const packet = Lidar.packet(distances, sequence++ >>> 0, time, team, motion);
+    const packet = Lidar.packet(distances, sequence++ >>> 0, time, team, motion, Missions.encode(mission));
     vcu.stdin.write(packet);
     while (buffer.length < reply) await new Promise(resolve => { wake = resolve; });
     const command = Lidar.decodeCommand(buffer.subarray(0, reply));
@@ -47,7 +49,8 @@ async function work(jobs, report) {
     return command;
   }
   for (const { level, seed } of jobs) {
-    const track = Cones.damage(Track.generate(seed * 7777, level));
+    const track = Cones.damage(Missions.tracks[level] ? Missions.tracks[level]() : Track.generate(seed * 7777, level));
+    const referee = Missions.referee(mission, track);
     const car = model.spawn(track);
     let state = seed;
     const random = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -59,7 +62,7 @@ async function work(jobs, report) {
     let active = { steering: 0, throttle: 0, brake: 1 }, answered = 0, arrival = 0, lap = 0, silent = 0, halt = null;
     run.gap[0] = 9;
     run.contacts[0] = 0;
-    for (let tick = 0; car.laps < laps; tick++) {
+    for (let tick = 0; mission !== "free" || car.laps < laps; tick++) {
       if (tick > 120 * 60 * laps) { run.result = "stuck in lap " + (car.laps + 1); break; }
       if (tick % 6 === 0) {
         const lost = random() < loss, scan = Lidar.scan(track.cones, car, true, random);
@@ -83,8 +86,18 @@ async function work(jobs, report) {
       halt = old ? straight ? { steering: 0, throttle: 0, brake: 1 } : Cones.halt(halt || active, 1 / 120) : null;
       model.step(track, car, halt || active, 1 / 120);
       if (sensing) sensors.read(car, 1 / 120, fault && car.elapsed > faultAt ? fault : null);
+      if (mission !== "free") {
+        const state = referee.update(car, 1 / 120);
+        if (state.finished) {
+          run.past = state.past;
+          run.trials = state.times;
+          if (!state.valid) run.result = "stopped " + state.past.toFixed(1) + " m behind the line";
+          break;
+        }
+        if (tick > 120 * 40 * Math.max(2, Missions.list[mission].laps)) { run.result = "did not finish: " + state.text; break; }
+      }
       if (car.offTrack) { run.result = "off in lap " + (car.laps + 1); break; }
-      if (car.laps > lap) {
+      if (car.laps > lap && !Missions.tracks[level]) {
         run.times.push(car.elapsed - run.times.reduce((a, b) => a + b, 0));
         lap = car.laps;
         run.gap[lap] = 9;
@@ -125,6 +138,12 @@ function print(runs) {
     console.log(`${level.padEnd(6)} ${mine.length} runs | not finished ${bad.length} (lap 2+: ${bad.filter(run => run.times.length).length}) | contacts lap 1: ${sum(mine.map(run => run.contacts[0]))}, ` +
       `lap 2+: ${sum(later)} (${later.filter(Boolean).length} runs) | min gap lap 2+: ${Math.min(...mine.flatMap(run => run.gap.slice(1))).toFixed(2)} m | not mapped ${mine.filter(run => !run.mapped).length} | ` +
       `speed error ${Math.sqrt(sum(mine.map(run => run.speedError)) / mine.length).toFixed(2)} m/s | lowest grip felt ${(sum(mine.map(run => run.lowest)) / mine.length).toFixed(2)} | largest slide ${(Math.max(...mine.map(run => run.slide)) * 57.3).toFixed(0)} deg\n       lap time ${times.join(" ")}`);
+    if (mission !== "free") {
+      const past = mine.filter(run => run.past !== undefined).map(run => run.past);
+      const trials = mine.filter(run => run.trials?.length), column = i => trials.map(run => run.trials[i]).filter(Boolean);
+      console.log(`       stops ${Math.min(...past).toFixed(1)} to ${Math.max(...past).toFixed(1)} m behind the line` +
+        (trials.length ? " | times " + trials[0].trials.map((_, i) => (sum(column(i)) / column(i).length).toFixed(3)).join(" ") : ""));
+    }
     if (option("where")) console.log("       contacts [lap, cone x, cone y, steering, speed, ay]: " + mine.flatMap(run => run.where.map(w => run.seed + ":" + w.join())).slice(0, 40).join("  "));
     if (bad.length) console.log("       " + bad.slice(0, 14).map(run => run.seed + " " + run.result).join(", "));
   }
