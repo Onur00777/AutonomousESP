@@ -44,7 +44,7 @@ const SerialLink = (() => {
   }
 
   async function readCommands() {
-    const buffer = new Uint8Array(64);
+    const buffer = new Uint8Array(72);
     let used = 0;
     while (state === "open") {
       const { value, done } = await reader.read();
@@ -52,8 +52,7 @@ const SerialLink = (() => {
       for (const byte of value) {
         if (!used && byte !== 86) continue;
         buffer[used++] = byte;
-        // VCU3 replies are longer than VCU2 ones.
-        const length = used > 3 && buffer[3] === 51 ? 64 : 56;
+        const length = used > 3 ? Lidar.replySize(buffer[3]) : 56;
         if (used < length) continue;
         const decoded = Lidar.decodeCommand(buffer.subarray(0, length));
         if (!decoded) {

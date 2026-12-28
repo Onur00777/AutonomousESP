@@ -14,14 +14,19 @@ let lapTimes = [];
 const teamModel = typeof TeamCar === "undefined" ? null : FourWheel.create(TeamCar);
 let model = Physics;
 let mission = "free", referee = null;
+let objects = [], objectCount = 0;
+const recentScans = new Map();  // By sequence, to show what the board says about which scan
 let sensors = Sensors.create(), ground = 1;
 const dryGrip = Physics.vehicle.grip;
 
 function sample() {
-  distances = Lidar.scan(track.cones, car, byId("noise").checked);
+  distances = Lidar.scan(track.cones, car, byId("noise").checked, Math.random, Objects.shapes(objects));
   const hits = distances.filter(mm => mm > 0).length;
   byId("scanInfo").textContent = "LiDAR · 20 Hz · " + hits + "/360 ölçüm";
-  if (!paused) SerialLink.send(distances, sequence++ >>> 0, Math.round(ticks * 1000 / 120), model === teamModel, sensors.latest(car), Missions.encode(mission));
+  if (paused) return;
+  recentScans.set(sequence >>> 0, distances);
+  if (recentScans.size > 12) recentScans.delete(recentScans.keys().next().value);
+  SerialLink.send(distances, sequence++ >>> 0, Math.round(ticks * 1000 / 120), model === teamModel, sensors.latest(car), Missions.encode(mission, byId("recognize").checked));
 }
 
 function reset() {
@@ -58,6 +63,7 @@ function useTrack(next, source) {
   byId("width").textContent = track.width.toLocaleString("tr-TR") + " m";
   byId("cones").textContent = track.cones.length;
   conesChanged();
+  placeObjects(objectCount);
   setCamera(camera);
   reset();
 }
@@ -122,6 +128,15 @@ function showWheels() {
     card.classList.toggle("braking", wheel.torque < -5);
     card.classList.toggle("sliding", Math.abs(wheel.slip) > 0.12 || Math.abs(wheel.angle) > 0.14);
   });
+}
+
+function placeObjects(count) {
+  objectCount = count;
+  objects = Objects.place(track, count);
+  track.objects = objects;
+  for (const button of document.querySelectorAll("[data-objects]")) {
+    button.setAttribute("aria-pressed", Number(button.dataset.objects) === count);
+  }
 }
 
 // Acceleration and Skidpad bring their own track. Any other track ends them.
@@ -277,6 +292,7 @@ byId("cars").hidden = !teamModel;
 for (const [name, { name: title }] of Object.entries(Missions.list)) byId("mission").add(new Option(title, name));
 byId("mission").onchange = () => chooseMission(byId("mission").value);
 for (const button of document.querySelectorAll("[data-car]")) button.onclick = () => chooseCar(button.dataset.car);
+for (const button of document.querySelectorAll("[data-objects]")) button.onclick = () => placeObjects(Number(button.dataset.objects));
 for (const button of document.querySelectorAll("[data-ground]")) button.onclick = () => setGround(Number(button.dataset.ground));
 byId("shuffle").onclick = randomTrack;
 byId("openEditor").onclick = drawTrack;
@@ -301,14 +317,20 @@ function frame(now) {
   const elapsed = Math.min(0.1, (now - lastFrame) / 1000);
   lastFrame = now;
   const command = now < silentUntil ? null : SerialLink.current();
-  if (command) lastCommand = command;
+  if (command) {
+    lastCommand = command;
+    if (command.coneMask !== null && !command.groups) {
+      command.scan = recentScans.get(command.sequence);
+      command.groups = command.scan && Lidar.groups(command.scan);
+    }
+  }
   byId("status").textContent = paused ? "Duraklatıldı" : !command ? "VCU bekleniyor" :
     command.motion?.finished ? "Görev tamam · Duruyor" :
     command.mapped ? "Harita kilitli · Tam gaz" :
     command.target.x ? "Keşif turu · SLAM" : "Koridor bekleniyor";
   byId("status").classList.toggle("paused", !command);
   byId("perception").textContent = command ? "ESP32 · " +
-    (command.mapped ? "Global çizgi · " : "SLAM keşif · ") + command.cones + " koni · " +
+    (command.mapped ? "Global çizgi · " : "SLAM keşif · ") + command.cones + " koni · " + (command.groups ? Math.max(0, Math.max(...command.groups) + 1 - command.cones) + " nesne elendi · " : "") +
     (command.speed * 3.6).toFixed(1) + " km/sa" : "ESP32 · Komut yok: güncel firmware yüklü mü?";
   byId("targetSpeed").textContent = command ? (command.targetSpeed * 3.6).toFixed(1) + " km/sa" : "—";
   showFeeling(command?.motion);
@@ -330,6 +352,7 @@ function frame(now) {
         showLaps();
       }
       ticks++;
+      Objects.move(objects, dt);
       sensors.read(car, dt, byId("fault").value || null);
       if (ticks % 6 === 0) sample();
       accumulator -= dt;

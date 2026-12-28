@@ -92,7 +92,31 @@ node tests/team.cjs ./vcu --car standard --mission skidpad --tracks 1-12
 node tests/team.cjs ./vcu --car standard --mission trackdrive --laps 10 --tracks 1-8
 ```
 
-Pakette zamanın üst baytı görevi taşır: üst 2 bit görev, alt 6 bit tur sayısı. `VCU3` durum alanında bit 5 görevin bittiğini, bit 8-13 atılan turu gösterir.
+Pakette zamanın üst baytı görevi taşır: üst 2 bit görev, sonraki bit koni tanıma (`recognize`), alt 5 bit tur sayısı. `VCU3` durum alanında bit 5 görevin bittiğini, bit 8-13 atılan turu gösterir.
+
+## Yapay zekâ ile koni tanıma
+
+Pistin çevresindeki insan, lastik, bariyer, ot, direk ve kutular da LiDAR'a yankı verir. Kart, taramadaki her nokta kümesini küçük bir sinir ağına sorar: 12 girdi, 16 ve 8 nöronluk iki katman, tek çıktı. Toplam 353 ağırlık vardır ve hesap 8 bit tam sayılarla yapılır. Karar tek taramayla verilmez, aynı kümenin kanıtı taramalar boyunca toplanır. Koni sayılmayan kümeler haritaya ve koridora girmez, ama konum kestirimi onları izlemeyi sürdürür.
+
+Paketin `recognize` biti açıkken yanıt `VCU4` olur (72 bayt). `VCU3`'e 64 bitlik bir maske ekler: bit k, taramadaki k numaralı kümenin koni sayıldığını gösterir. Sayfanın LiDAR görünümü bunu yeşil ve kırmızıyla çizer.
+
+Ağı yeniden eğitmek için (PyTorch gerekir, veri simülatörden gelir):
+
+```bash
+g++ -std=c++11 -O2 training/features.cpp -o features
+node training/scans.cjs 20000 1600 40 | ./features > train.bin
+node training/scans.cjs 40000 300 40 | ./features > test.bin
+python training/train.py test.bin train.bin
+```
+
+Eğitim `ConeWeights.h` dosyasını yazar. Aşağıdaki ilk iki satır ağın karttaki kodla aynı sonucu verdiğini, diğerleri ağlı ve ağsız sürüşü denetler:
+
+```bash
+g++ -std=c++11 tests/cone_net.cpp -o cone_net
+./cone_net
+node tests/team.cjs ./vcu --car standard --objects 60 --tracks 901-930 --laps 3
+node tests/team.cjs ./vcu --car standard --objects 60 --net off --tracks 901-930 --laps 3
+```
 
 ## Simülasyon sınırları
 

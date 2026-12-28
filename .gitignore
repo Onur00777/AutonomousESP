@@ -10,3 +10,9 @@
 # Team data. Never commit: this repository is public.
 /private/
 /firmware/LidarReceiver/Ist27.h
+/features
+/features.exe
+/cone_net
+/cone_net.exe
+/train.bin
+/test.bin

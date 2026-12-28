@@ -15,6 +15,7 @@
   <script defer src="sensors.js"></script>
   <script defer src="cones.js"></script>
   <script defer src="missions.js"></script>
+  <script defer src="objects.js"></script>
   <script defer src="serial.js"></script>
   <script defer src="scenery.js"></script>
   <script defer src="cockpit.js"></script>
@@ -53,6 +54,13 @@
           <button type="button" data-ground="1" aria-pressed="true">Kuru</button>
           <button type="button" data-ground="0.85" aria-pressed="false">Kaygan</button>
         </div>
+        <div class="levelLabel" id="objectLabel">Pist çevresindeki nesneler</div>
+        <div class="segments" role="group" aria-labelledby="objectLabel">
+          <button type="button" data-objects="0" aria-pressed="true">Yok</button>
+          <button type="button" data-objects="25" aria-pressed="false">Az</button>
+          <button type="button" data-objects="60" aria-pressed="false">Çok</button>
+        </div>
+        <label class="check"><input type="checkbox" id="recognize" checked> Yapay zekâ ile koni tanıma</label>
         <label for="fault">Sensör arızası</label>
         <select id="fault">
           <option value="">Yok</option>
@@ -157,7 +165,7 @@
         <button id="minus" aria-label="Uzaklaştır">−</button>
         <button id="fit" title="Pisti sığdır" aria-label="Pisti sığdır"><span class="fitIcon"></span></button>
       </div>
-      <div class="controls" id="targetLegend" hidden>Yeşil · LiDAR &nbsp; / &nbsp; Açık yeşil · Sürüş çizgisi &nbsp; / &nbsp; Turuncu · Hedef</div>
+      <div class="controls" id="targetLegend" hidden>Yeşil · Koni &nbsp; / &nbsp; Kırmızı · Koni değil &nbsp; / &nbsp; Açık yeşil · Sürüş çizgisi &nbsp; / &nbsp; Turuncu · Hedef</div>
     </div>
     <div id="editor" role="dialog" aria-label="Pist çizimi" hidden>
       <div class="sheet"><canvas id="sheet" aria-label="Çizim alanı"></canvas></div>

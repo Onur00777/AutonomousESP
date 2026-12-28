@@ -95,6 +95,8 @@ aside {
 .cars .levelLabel { margin-top: 0; }
 #wheels { margin-bottom: 14px; }
 .cars label { margin: 12px 0 8px; }
+.cars label.check { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; color: inherit; cursor: pointer; }
+.check input { width: 16px; height: 16px; margin: 0; flex-shrink: 0; accent-color: var(--mint); appearance: auto; }
 .cars label.first { margin-top: 0; }
 #missionState { position: absolute; top: 72px; left: 50%; transform: translateX(-50%); padding: 9px 16px; border-radius: 8px; background: #10171ee6; color: #e4ebf0; font-size: 14px; text-align: center; max-width: 60%; }
 #missionState.done { background: var(--soft); color: var(--mint); }

@@ -129,6 +129,28 @@ const Renderer = (() => {
     }
   }
 
+  // Objects beside the track, seen from above
+  function things(ctx, objects, scale) {
+    const colors = { person: "#e98a5b", tyres: "#15181b", barrier: "#d8453a", grass: "#7fa04a", post: "#b9c2c8", box: "#a27a4e" };
+    for (const { kind, pieces } of objects) {
+      ctx.fillStyle = ctx.strokeStyle = colors[kind];
+      ctx.lineCap = "round";
+      ctx.lineWidth = Math.max(0.12, 1.5 / scale);
+      ctx.beginPath();
+      for (const piece of pieces) {
+        if (piece.x2 !== undefined) {
+          ctx.moveTo(piece.x, piece.y);
+          ctx.lineTo(piece.x2, piece.y2);
+        } else {
+          const r = Math.max(piece.r, 1.6 / scale);
+          ctx.moveTo(piece.x + r, piece.y);
+          ctx.arc(piece.x, piece.y, r, 0, 2 * Math.PI);
+        }
+      }
+      pieces[0].x2 === undefined ? ctx.fill() : ctx.stroke();
+    }
+  }
+
   function vehicle(ctx, car, scale, compact = false) {
     const team = car.livery === "team", { accent, edge } = Cockpit.liveries[car.livery] || Cockpit.liveries.standard;
     ctx.save();
@@ -243,11 +265,14 @@ const Renderer = (() => {
     ctx.stroke();
     ctx.fillText("0° · Ön", limit - 56, -8);
     ctx.fillText("90° · Sağ", 7, limit - 9);
-    ctx.fillStyle = "#55e5b4";
-    for (let i = 0; i < distances.length; i++) {
-      if (!distances[i]) continue;
+    // With the answer of the board: what it takes for a cone, and what not
+    const shown = command?.groups ? command.scan : distances;
+    for (let i = 0; i < shown.length; i++) {
+      if (!shown[i]) continue;
+      const cone = !command?.groups || (command.groups[i] >= 0 && command.coneMask >> BigInt(command.groups[i]) & 1n);
+      ctx.fillStyle = cone ? "#55e5b4" : "#ff6c64";
       const ray = Lidar.rays[i];
-      const distance = distances[i] * scale / 1000;
+      const distance = shown[i] * scale / 1000;
       ctx.beginPath();
       ctx.arc(ray.x * distance, ray.y * distance, 2.4, 0, 2 * Math.PI);
       ctx.fill();
@@ -284,7 +309,7 @@ const Renderer = (() => {
       if (!width || !height) return;
       placed.delete(canvas);
       if (camera === "cockpit") {
-        const view = [width, height, ratio, zoom, car.x, car.y, car.heading, car.steering, camera, track.damage].join(",");
+        const view = [width, height, ratio, zoom, car.x, car.y, car.heading, car.steering, camera, track.damage, track.objects?.length].join(",");
         if (cachedView === view && cachedTrack === track && lastCommand === command) return;
         if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
           canvas.width = Math.round(width * ratio);
@@ -323,7 +348,7 @@ const Renderer = (() => {
       const x = follow ? car.x : box.x, y = follow ? car.y : box.y;
       placed.set(canvas, { x, y, scale });
       const view = [width, height, ratio, x, y, scale, track.damage].join(",");
-      const vehiclePose = [car.x, car.y, car.heading, car.steering].join(",");
+      const vehiclePose = [car.x, car.y, car.heading, car.steering, track.objects?.length].join(",");
       if (cachedTrack === track && cachedView === view && lastVehicle === vehiclePose && lastCommand === command) return;
       lastVehicle = vehiclePose;
       lastCommand = command;
@@ -362,6 +387,7 @@ const Renderer = (() => {
         ctx.stroke();
         ctx.restore();
       }
+      if (!compact) things(ctx, track.objects || [], scale);
       vehicle(ctx, car, scale, compact);
     };
   }

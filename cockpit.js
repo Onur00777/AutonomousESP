@@ -187,6 +187,87 @@ const Cockpit = (() => {
     ctx.restore();
   }
 
+  // People, tyres, barriers and the like. All sizes in metres, y points up from the ground.
+  function thing(ctx, view, object) {
+    const { local, project, focal } = view;
+    const place = (piece, up) => {
+      const [x, y] = project(piece), scale = focal / (piece.x + back);
+      return [x, y - up * scale];
+    };
+    const wall = (a, b, low, high, color) => polygon(ctx, [place(a, low), place(b, low), place(b, high), place(a, high)], color);
+    const between = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+    const parts = object.pieces.map(piece => ({ a: local(piece), b: piece.x2 === undefined ? null : local({ x: piece.x2, y: piece.y2 }), r: piece.r }))
+      .sort((p, q) => q.a.x + (q.b || q.a).x - p.a.x - (p.b || p.a).x);
+    if (parts.some(({ a, b }) => a.x < -3 || (b && b.x < -3))) return;
+    const center = local(object), [x, y] = project(center), scale = focal / (center.x + back);
+    if (object.kind === "person") {
+      const shirt = ["#d9542b", "#e0c23a", "#3d6fb4", "#e6e6e2"][Math.floor(Math.abs(object.heading * 7 + object.pieces.length + object.pieces[0].r * 900)) % 4];
+      const stride = object.pace ? 0.12 * Math.sin(object.walked * 7) : 0.03;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(scale, -scale);
+      ctx.lineCap = "round";
+      ctx.strokeStyle = "#262b33";
+      ctx.lineWidth = 0.14;
+      ctx.beginPath();
+      ctx.moveTo(-0.08 - stride, 0.06);
+      ctx.lineTo(-0.05, 0.85);
+      ctx.moveTo(0.08 + stride, 0.06);
+      ctx.lineTo(0.05, 0.85);
+      ctx.stroke();
+      ctx.fillStyle = shirt;
+      ctx.beginPath();
+      ctx.roundRect(-0.2, 0.8, 0.4, 0.62, 0.1);
+      ctx.fill();
+      ctx.strokeStyle = shirt;
+      ctx.lineWidth = 0.09;
+      ctx.beginPath();
+      ctx.moveTo(-0.2, 1.33);
+      ctx.lineTo(-0.26 + stride, 0.86);
+      ctx.moveTo(0.2, 1.33);
+      ctx.lineTo(0.26 - stride, 0.86);
+      ctx.stroke();
+      ctx.fillStyle = "#c99672";
+      ctx.beginPath();
+      ctx.arc(0, 1.58, 0.115, 0, 2 * Math.PI);
+      ctx.fill();
+      ctx.restore();
+    } else if (object.kind === "tyres") {
+      for (const { a, r } of parts) {
+        const [px, py] = project(a), size = focal / (a.x + back);
+        for (let i = 0; i < 3; i++) {
+          ctx.fillStyle = gradient(ctx, px - r * size, 0, px + r * size, 0, "#0b0d0f", "#3b4147", "#0b0d0f");
+          ctx.beginPath();
+          ctx.roundRect(px - r * size, py - (0.22 * i + 0.2) * size, 2 * r * size, 0.2 * size, 0.07 * size);
+          ctx.fill();
+        }
+      }
+    } else if (object.kind === "barrier") {
+      for (const { a, b } of parts) {
+        for (let i = 0; i < 6; i++) wall(between(a, b, i / 6), between(a, b, (i + 1) / 6), 0.1, 0.8, i % 2 ? "#e8e8e4" : "#cf3d32");
+      }
+    } else if (object.kind === "box") {
+      parts.forEach(({ a, b }, i) => wall(a, b, 0, 0.55, ["#6f522f", "#80603a", "#967146", "#a98052"][i]));
+    } else if (object.kind === "post") {
+      ctx.fillStyle = "#c3cbd0";
+      ctx.fillRect(x - 0.05 * scale, y - 1.2 * scale, 0.1 * scale, 1.2 * scale);
+      ctx.fillStyle = "#d8453a";
+      ctx.fillRect(x - 0.05 * scale, y - 1.2 * scale, 0.1 * scale, 0.25 * scale);
+    } else {
+      ctx.lineWidth = Math.max(1, 0.03 * scale);
+      parts.forEach(({ a }, i) => {
+        const [px, py] = project(a), size = focal / (a.x + back);
+        ctx.strokeStyle = i % 2 ? "#8aa64c" : "#6c8a3a";
+        ctx.beginPath();
+        for (const lean of [-0.14, -0.05, 0.05, 0.14]) {
+          ctx.moveTo(px, py);
+          ctx.quadraticCurveTo(px + lean * 0.4 * size, py - 0.3 * size, px + lean * 1.6 * size, py - (0.5 - Math.abs(lean)) * size);
+        }
+        ctx.stroke();
+      });
+    }
+  }
+
   function objects(ctx, view, scene, track, sun) {
     const { width, focal, local, project } = view;
     const items = [];
@@ -198,8 +279,16 @@ const Cockpit = (() => {
       const q = local(tree);
       if (q.x > 0 && Math.abs(q.y) < (q.x + back) * width / focal + 4) items.push({ depth: q.x, q, tree });
     }
+    for (const object of track.objects || []) {
+      const q = local(object);
+      if (q.x > -3 && Math.abs(q.y) < (q.x + back) * width / focal + 3) items.push({ depth: q.x, q, object });
+    }
     items.sort((a, b) => b.depth - a.depth);
-    for (const { q, side, down, tree } of items) {
+    for (const { q, side, down, tree, object } of items) {
+      if (object) {
+        thing(ctx, view, object);
+        continue;
+      }
       const [x, y] = project(q), scale = focal / (q.x + back);
       if (side) {
         cone(ctx, x, y, scale, side, sun, down);

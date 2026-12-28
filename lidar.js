@@ -112,6 +112,22 @@ const Lidar = (() => {
     return bytes;
   }
 
+  // Group of every ray, numbered as on the board (ConeFeatures.h), or -1. Bit k of the cone mask is group k.
+  function groups(distances) {
+    const result = new Int8Array(count).fill(-1);
+    let group = -1, last = -10, previous = null;
+    for (let i = 0; i < count; i++) {
+      const degree = (i + 180) % count;
+      if (!distances[degree]) continue;
+      const p = { x: rays[degree].x * distances[degree] / 1000, y: rays[degree].y * distances[degree] / 1000 };
+      if (!previous || i - last > 2 || Math.hypot(p.x - previous.x, p.y - previous.y) > 0.35) group++;
+      if (group < 64) result[degree] = group;
+      previous = p;
+      last = i;
+    }
+    return result;
+  }
+
   // Length of a reply from its fourth letter
   const replySize = letter => letter === 52 ? 72 : letter === 51 ? 64 : 56;
 
@@ -146,5 +162,5 @@ const Lidar = (() => {
     };
   }
 
-  return { scan, packet, decodeCommand, replySize, rays, range };
+  return { scan, packet, decodeCommand, replySize, groups, rays, range };
 })();
