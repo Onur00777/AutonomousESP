@@ -14,6 +14,7 @@
   <script defer src="lidar.js"></script>
   <script defer src="sensors.js"></script>
   <script defer src="cones.js"></script>
+  <script defer src="missions.js"></script>
   <script defer src="serial.js"></script>
   <script defer src="scenery.js"></script>
   <script defer src="cockpit.js"></script>
@@ -35,6 +36,10 @@
   </header>
   <main>
     <aside>
+      <div class="cars">
+        <label for="mission" class="first">Görev</label>
+        <select id="mission"></select>
+      </div>
       <div class="cars" id="cars" hidden>
         <div class="levelLabel" id="carLabel">Araç</div>
         <div class="segments" role="group" aria-labelledby="carLabel">
@@ -146,6 +151,7 @@
         <span id="serialStatus" role="status">USB bağlı değil</span>
       </div>
       <div id="warning" hidden>Pist dışı</div>
+      <div id="missionState" role="status" hidden></div>
       <div class="zoom">
         <button id="plus" aria-label="Yakınlaştır">+</button>
         <button id="minus" aria-label="Uzaklaştır">−</button>

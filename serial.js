@@ -103,14 +103,14 @@ const SerialLink = (() => {
     }
   }
 
-  function send(distances, sequence, milliseconds, teamCar, motion) {
+  function send(distances, sequence, milliseconds, teamCar, motion, mission) {
     if (state !== "open" || pending) return;
     const now = performance.now();
     for (const [id, sentAt] of outstanding) {
       if (now - sentAt > 200) outstanding.delete(id);
     }
     outstanding.set(sequence, now);
-    pending = writer.write(Lidar.packet(distances, sequence, milliseconds, teamCar, motion))
+    pending = writer.write(Lidar.packet(distances, sequence, milliseconds, teamCar, motion, mission))
       .then(() => {
         sent++;
         if (state === "open") show("Tarama " + sent + " · VCU komutu " + confirmed);

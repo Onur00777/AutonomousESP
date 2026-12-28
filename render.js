@@ -87,18 +87,19 @@ const Renderer = (() => {
     for (const edge of [track.left, track.right]) {
       stroke(ctx, edge, "#e4e8e6", Math.max(0.1, 1.15 / scale));
     }
-    ctx.save();
-    const start = track.center[0];
-    ctx.translate(start.x, start.y);
-    ctx.rotate(start.heading);
-    const square = track.width / 12;
-    for (let row = 0; row < 12; row++) {
-      for (let col = 0; col < 3; col++) {
-        ctx.fillStyle = (row + col) % 2 ? "#111720" : "#f5f7fa";
-        ctx.fillRect((col - 1.5) * square, (row - 6) * square, square, square);
+    for (const start of track.lines || [track.center[0]]) {
+      ctx.save();
+      ctx.translate(start.x, start.y);
+      ctx.rotate(start.heading);
+      const square = track.width / 12;
+      for (let row = 0; row < 12; row++) {
+        for (let col = 0; col < 3; col++) {
+          ctx.fillStyle = (row + col) % 2 ? "#111720" : "#f5f7fa";
+          ctx.fillRect((col - 1.5) * square, (row - 6) * square, square, square);
+        }
       }
+      ctx.restore();
     }
-    ctx.restore();
     for (const cone of track.cones) {
       const radius = Math.max(0.16, 3 / scale);
       if (cone.down) {

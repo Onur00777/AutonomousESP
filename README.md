@@ -74,6 +74,26 @@ node tests/team.cjs ./vcu --car standard --missing 12 --tracks 1-40 --laps 2
 node tests/team.cjs ./vcu --car standard --knock 8 --cut 0.7 --tracks 1-24 --laps 3
 ```
 
+## Görevler
+
+Sayfadaki **Görev** seçimi Formula Student etaplarını başlatır. `missions.js` pistleri kurar ve hakemlik yapar: süreleri ölçer, aracın kuralın izin verdiği mesafede durup durmadığına bakar.
+
+| Görev | Biter | Durma, en çok |
+| --- | --- | ---: |
+| Autocross | 1 tur | 30 m |
+| Trackdrive | 10 tur | 30 m |
+| Acceleration | 75 m | 75 m |
+| Skidpad | sağda 2, solda 2 tur | 25 m |
+
+Autocross ve Trackdrive'da kart turları başladığı yere göre kendisi sayar ve çizginin 23 m gerisinde durmayı hedefler. Acceleration ve Skidpad'in şekli kuraldan bellidir. Bu yüzden kart yol aramaz, [KnownLayout.h](firmware/LidarReceiver/KnownLayout.h) içindeki çizgiyi sürer ve konileri yalnızca konumunu düzeltmek için kullanır. Skidpad'de her yandaki ikinci tur ölçülür.
+
+```sh
+node tests/team.cjs ./vcu --car standard --mission skidpad --tracks 1-12
+node tests/team.cjs ./vcu --car standard --mission trackdrive --laps 10 --tracks 1-8
+```
+
+Pakette zamanın üst baytı görevi taşır: üst 2 bit görev, alt 6 bit tur sayısı. `VCU3` durum alanında bit 5 görevin bittiğini, bit 8-13 atılan turu gösterir.
+
 ## Simülasyon sınırları
 
 - `track.js` kapalı bir kübik B-spline üretir. Viraj yarıçapını ve uzak pist bölümleri arasındaki mesafeyi kontrol eder. Pist geometrisi simülatörün dünya modelidir.

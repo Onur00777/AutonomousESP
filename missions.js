@@ -32,7 +32,7 @@ const Missions = (() => {
     for (let x = -2; x <= 150; x += 5) {
       cones.push({ x, y: -width / 2, side: "left" }, { x, y: width / 2, side: "right" });
     }
-    return finishTrack(center, width, cones, 75);
+    return { ...finishTrack(center, width, cones, 75), lines: [center[0], { x: 75, y: 0, heading: 0 }] };
   }
 
   // Point of the skidpad line: straight in, two laps to the right, two to the left, straight out.
@@ -68,7 +68,7 @@ const Missions = (() => {
     for (const x of [-17, -14, -11, -8, 8, 11, 14, 17, 20, 23, 26]) {
       cones.push({ x, y: -1.65, side: "left" }, { x, y: 1.65, side: "right" });
     }
-    return finishTrack(center, width, cones, 4 * lap);
+    return { ...finishTrack(center, width, cones, 4 * lap), lines: [{ x: 0, y: 0, heading: 0 }] };
   }
 
   // Watches the car and tells the state of the mission: { text, times, finished, valid, past }.

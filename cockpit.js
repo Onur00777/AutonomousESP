@@ -113,11 +113,11 @@ const Cockpit = (() => {
     band(0, 0.42, 0, 0.72, "rgba(10, 12, 16, 0.17)");
     band(-1, 0.03, -1, 0.13, "#eceee8");
     band(1, -0.13, 1, -0.03, "#eceee8");
-    startLine(ctx, view, track);
+    for (const line of track.lines || [track.center[0]]) startLine(ctx, view, track, line);
   }
 
-  function startLine(ctx, view, track) {
-    const p = track.center[0], c = Math.cos(p.heading), s = Math.sin(p.heading);
+  function startLine(ctx, view, track, p) {
+    const c = Math.cos(p.heading), s = Math.sin(p.heading);
     if (view.local(p).x < -3 || view.local(p).x > 60) return;
     const size = track.width / 12;
     for (let row = 0; row < 12; row++) {
