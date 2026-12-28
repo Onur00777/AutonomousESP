@@ -1,6 +1,9 @@
 :root {
   color-scheme: dark;
   --mint: #b5fa64;
+  --soft: #223023;
+  --pressed: #304032;
+  --hover: #caff8c;
   --line: #26303a;
   --muted: #98a6b5;
   --panel: #151b22;
@@ -9,6 +12,21 @@
   background: #0a1017;
   font-variant-numeric: tabular-nums;
 }
+/* The team car brings its own colours: black, blue and a little red. */
+:root[data-car=team] {
+  --mint: #38b6e6;
+  --soft: #14293a;
+  --pressed: #17364a;
+  --hover: #74d0f2;
+  --panel: #111315;
+  --line: #262a2e;
+  background: #090a0b;
+}
+:root[data-car=team] .mark i:last-child { background: #e8452c; opacity: 1; }
+:root[data-car=team] header { box-shadow: inset 0 -2px #e8452c55; }
+:root[data-car=team] #dial stop:nth-child(1) { stop-color: #1c7fb0; }
+:root[data-car=team] #dial stop:nth-child(2) { stop-color: #38b6e6; }
+:root[data-car=team] #dial stop:nth-child(3) { stop-color: #e8452c; }
 * { box-sizing: border-box; }
 body, h1, h2, dl, dd { margin: 0; }
 body { height: 100dvh; display: flex; flex-direction: column; }
@@ -79,7 +97,7 @@ aside {
 .cars label { margin: 12px 0 8px; }
 .cars label.first { margin-top: 0; }
 #missionState { position: absolute; top: 72px; left: 50%; transform: translateX(-50%); padding: 9px 16px; border-radius: 8px; background: #10171ee6; color: #e4ebf0; font-size: 14px; text-align: center; max-width: 60%; }
-#missionState.done { background: #223023; color: var(--mint); }
+#missionState.done { background: var(--soft); color: var(--mint); }
 #missionState.failed { background: #422326; color: #ffa8a1; }
 .levelLabel.damage { display: flex; justify-content: space-between; margin: 14px 0 0; }
 .damage span { color: #ffd054; }
@@ -89,7 +107,7 @@ select:focus-visible { outline: 2px solid var(--mint); }
 #feeling { margin-bottom: 14px; }
 .lamps { display: flex; gap: 4px; margin: 8px 0 12px; }
 .lamps span { flex: 1; padding: 5px 0; text-align: center; font-size: 10.5px; white-space: nowrap; border-radius: 5px; background: #1b242e; color: var(--muted); }
-.lamps .good { background: #223023; color: var(--mint); }
+.lamps .good { background: var(--soft); color: var(--mint); }
 .lamps .bad { background: #422326; color: #ffa8a1; }
 .wheelGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
 .wheelGrid div { position: relative; overflow: hidden; display: grid; gap: 2px; padding: 7px 9px 10px; border-radius: 7px; background: #1b242e; border: 1px solid #26323e; font: 12px Consolas, monospace; color: #c6d1db; }
@@ -105,14 +123,14 @@ label, .levelLabel { display: block; margin: 16px 0 8px; color: var(--muted); fo
 .segments { display: flex; gap: 3px; padding: 4px; border-radius: 9px; background: #0b1118; border: 1px solid var(--line); }
 .segments button { flex: 1; background: transparent; color: var(--muted); border: 0; font-size: 13px; height: 32px; border-radius: 6px; }
 .segments button:hover { color: white; }
-.segments button[aria-pressed=true] { background: #304032; color: var(--mint); }
+.segments button[aria-pressed=true] { background: var(--pressed); color: var(--mint); }
 .seedRow { display: flex; gap: 8px; }
 input { width: 100%; min-width: 0; padding: 0 12px; background: #0b1118; font-family: Consolas, monospace; appearance: textfield; }
 input::-webkit-inner-spin-button { appearance: none; }
 .dice { width: 17px; height: 17px; border: 1.7px solid; border-radius: 4px; background: radial-gradient(circle, currentColor 1.3px, transparent 1.6px); }
 .dice::before { content: ""; display: block; margin: 2px; width: 2px; height: 2px; border-radius: 50%; background: currentColor; box-shadow: 8px 0, 0 8px, 8px 8px; }
 .primary { margin: 12px 0 0; width: 100%; background: var(--mint); color: #08231a; border: 0; height: 42px; font-weight: 650; }
-.primary:hover { background: #caff8c; }
+.primary:hover { background: var(--hover); }
 .primary:disabled { background: #3b4a3a; color: #93a08f; }
 button:disabled { cursor: default; opacity: .55; }
 .secondary { width: 100%; margin-top: 8px; height: 40px; }
@@ -144,7 +162,7 @@ section dl { padding-top: 18px; border-top: 1px solid var(--line); }
 #lapList li { display: grid; grid-template-columns: 1fr auto 62px; padding: 6px 10px; border-radius: 6px; background: #1b242e; color: #c6d1db; font: 13px Consolas, monospace; }
 #lapList li span:last-child { text-align: right; color: var(--muted); }
 #lapList .best, #lapList .best span:last-child { color: var(--mint); }
-#lapList .best { background: #223023; }
+#lapList .best { background: var(--soft); }
 main { position: relative; }
 #editor { position: absolute; inset: 0; z-index: 5; display: flex; background: var(--panel); }
 .sheet { flex: 1; min-width: 0; min-height: 0; position: relative; }

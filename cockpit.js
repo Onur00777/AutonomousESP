@@ -216,13 +216,13 @@ const Cockpit = (() => {
   }
 
   // The path computed by the ESP32, painted on the road as a ribbon.
-  function plan(ctx, view, line, mapped) {
+  function plan(ctx, view, line, mapped, accent) {
     const points = [{ x: 0, y: 0 }, ...line];
     // A wide faint ribbon under the narrow one makes it glow.
-    for (const [half, strength] of [[0.24, 0.22], [0.09, 1]]) ribbon(ctx, view, points, mapped, half, strength);
+    for (const [half, strength] of [[0.24, 0.22], [0.09, 1]]) ribbon(ctx, view, points, mapped, accent, half, strength);
   }
 
-  function ribbon(ctx, view, points, mapped, half, strength) {
+  function ribbon(ctx, view, points, mapped, accent, half, strength) {
     const edges = [[], []];
     points.forEach((p, i) => {
       const a = points[Math.max(0, i - 1)], b = points[Math.min(points.length - 1, i + 1)];
@@ -233,14 +233,15 @@ const Cockpit = (() => {
         edge.push(view.project({ x: p.x + nx * offset, y: p.y + ny * offset }));
       });
     });
-    const color = mapped ? [181, 250, 100] : [85, 229, 180];
+    const color = mapped ? accent : [85, 229, 180];
     const far = view.project(points.at(-1))[1], near = view.project(points[0])[1];
     polygon(ctx, [...edges[0], ...edges[1].reverse()], gradient(ctx, 0, far, 0, near, css(color, 0.45 * strength), css(color, 0.95 * strength)));
   }
 
   const liveries = {
     standard: { accent: "#b5fa64", bright: "#d9ff9f", dark: "#7fbd3c", panel: ["#ffffff", "#d3dde0", "#93a3aa"], flank: ["#35c0ab", "#14665f"], body: ["#22303c", "#131c25", "#080d12"] },
-    team: { accent: "#ffcb2e", bright: "#ffe488", dark: "#c48f0c", panel: ["#24406f", "#152a4d", "#0b172c"], flank: ["#ffcb2e", "#b37f08"], body: ["#1c2430", "#10161e", "#06090d"], number: "27" }
+    // Matte black carbon with blue flames and thin red lines, like the cars of the team
+    team: { accent: "#38b6e6", bright: "#7fd6f5", dark: "#1c7fb0", edge: "#e8452c", body: ["#2b3035", "#15181b", "#08090a"], number: "E3", name: "ITU RACING" }
   };
 
   function wheel(ctx, side, car) {
@@ -274,6 +275,60 @@ const Cockpit = (() => {
     ctx.restore();
   }
 
+  function curve(ctx, points, color) {
+    // Start point, then pairs of control and end points
+    ctx.beginPath();
+    ctx.moveTo(points[0], points[1]);
+    for (let i = 2; i < points.length; i += 4) ctx.quadraticCurveTo(points[i], points[i + 1], points[i + 2], points[i + 3]);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+
+  // Right half of the team car's front: wing, bodywork and paint. The left half is its mirror image.
+  function teamWing(ctx, paint) {
+    for (const [near, far, thick, red] of [[-148, -156, 13, false], [-160, -170, 11, true], [-170, -181, 8, true]]) {
+      polygon(ctx, [[26, near], [170, far], [171, far + thick], [26, near + thick]], gradient(ctx, 0, far, 0, near + thick, "#3a4046", "#15181b", "#090a0c"));
+      if (red) polygon(ctx, [[26, near], [170, far], [170, far + 1.8], [26, near + 1.8]], paint.edge);
+    }
+    polygon(ctx, [[164, -198], [174, -193], [177, -138], [165, -135]], gradient(ctx, 164, 0, 177, 0, "#1c2024", "#454c53"));
+    polygon(ctx, [[164, -198], [174, -193], [174.4, -190], [164, -195]], paint.edge);
+    curve(ctx, [70, -158, 100, -172, 140, -170, 112, -164, 96, -154], paint.accent);
+    curve(ctx, [92, -152, 120, -160, 150, -158, 126, -153, 108, -149], paint.edge);
+  }
+
+  function teamBody(ctx, paint) {
+    curve(ctx, [0, -216, 15, -216, 21, -203, 30, -160, 43, -124, 62, -88, 96, -70, 112, -36, 118, 4, 60, 4, 0, 4], gradient(ctx, 0, 0, 118, 0, ...paint.body));
+    // Flames along the flank, blue with a red one below
+    curve(ctx, [30, -146, 44, -112, 92, -72, 70, -80, 58, -84, 66, -70, 100, -52, 66, -58, 44, -92, 34, -112, 30, -146], gradient(ctx, 30, -146, 100, -50, paint.bright, paint.accent, paint.dark));
+    curve(ctx, [56, -66, 78, -46, 108, -34, 84, -34, 70, -44, 76, -30, 106, -16, 74, -22, 56, -66], paint.accent);
+    curve(ctx, [70, -50, 88, -28, 112, -20, 90, -22, 70, -50], paint.edge);
+    // Light on the edge of the nose
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(19, -203);
+    ctx.quadraticCurveTo(27, -160, 39, -126);
+    ctx.stroke();
+    // Damper with its red spring, lying across the nose
+    ctx.save();
+    ctx.translate(23, -84);
+    ctx.rotate(0.12);
+    ctx.fillStyle = "#c9ced2";
+    ctx.fillRect(-19, -2, 40, 4);
+    ctx.fillStyle = "#8f979d";
+    ctx.fillRect(12, -4, 9, 8);
+    ctx.strokeStyle = paint.edge;
+    ctx.lineWidth = 2.6;
+    for (let x = -15; x < 11; x += 4.4) {
+      ctx.beginPath();
+      ctx.moveTo(x, 5.5);
+      ctx.lineTo(x + 3, -5.5);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   function chassis(ctx, view, car) {
     const { width, height } = view, paint = liveries[car.livery] || liveries.standard;
     ctx.save();
@@ -293,11 +348,14 @@ const Cockpit = (() => {
     for (const side of [-1, 1]) {
       ctx.save();
       ctx.scale(side, 1);
-      // Front wing with two elements and an end plate
-      polygon(ctx, [[14, -164], [168, -172], [170, -160], [14, -150]], gradient(ctx, 0, -172, 0, -150, "#39424c", "#12171d"));
-      polygon(ctx, [[22, -150], [166, -158], [168, -145], [22, -138]], gradient(ctx, 0, -158, 0, -138, "#2a323b", "#0c1015"));
-      polygon(ctx, [[14, -164], [168, -172], [168, -168.5], [14, -160]], paint.accent);
-      polygon(ctx, [[163, -192], [172, -188], [174, -140], [163, -138]], gradient(ctx, 163, 0, 174, 0, "#1a2027", "#4b5661"));
+      if (paint.name) teamWing(ctx, paint);
+      else {
+        // Front wing with two elements and an end plate
+        polygon(ctx, [[14, -164], [168, -172], [170, -160], [14, -150]], gradient(ctx, 0, -172, 0, -150, "#39424c", "#12171d"));
+        polygon(ctx, [[22, -150], [166, -158], [168, -145], [22, -138]], gradient(ctx, 0, -158, 0, -138, "#2a323b", "#0c1015"));
+        polygon(ctx, [[14, -164], [168, -172], [168, -168.5], [14, -160]], paint.accent);
+        polygon(ctx, [[163, -192], [172, -188], [174, -140], [163, -138]], gradient(ctx, 163, 0, 174, 0, "#1a2027", "#4b5661"));
+      }
       // Suspension arms
       for (const [x, y, endX, endY, thick] of [[34, -150, 118, -124, 5], [40, -118, 118, -112, 5], [46, -78, 118, -100, 6], [40, -128, 122, -98, 3.5]]) {
         ctx.beginPath();
@@ -311,18 +369,21 @@ const Cockpit = (() => {
         ctx.stroke();
       }
       wheel(ctx, side, car);
-      // Body side, painted flank and nose
-      polygon(ctx, [[0, -212], [15, -208], [37, -120], [93, -68], [114, 4], [0, 4]], gradient(ctx, 0, 0, 114, 0, ...paint.body));
-      ctx.beginPath();
-      ctx.moveTo(14, -196);
-      ctx.quadraticCurveTo(26, -118, 82, -69);
-      ctx.quadraticCurveTo(94, -40, 96, -8);
-      ctx.quadraticCurveTo(74, -34, 52, -46);
-      ctx.quadraticCurveTo(26, -110, 14, -196);
-      ctx.fillStyle = gradient(ctx, 10, -150, 96, -20, ...paint.panel);
-      ctx.fill();
-      polygon(ctx, [[48, -100], [83, -69], [93, -30], [64, -47]], gradient(ctx, 48, -100, 93, -30, ...paint.flank));
-      polygon(ctx, [[0, -211], [12, -207], [28, -116], [20, -92], [0, -84]], gradient(ctx, 0, 0, 28, 0, side < 0 ? paint.bright : paint.accent, side < 0 ? paint.accent : paint.dark));
+      if (paint.name) teamBody(ctx, paint);
+      else {
+        // Body side, painted flank and nose
+        polygon(ctx, [[0, -212], [15, -208], [37, -120], [93, -68], [114, 4], [0, 4]], gradient(ctx, 0, 0, 114, 0, ...paint.body));
+        ctx.beginPath();
+        ctx.moveTo(14, -196);
+        ctx.quadraticCurveTo(26, -118, 82, -69);
+        ctx.quadraticCurveTo(94, -40, 96, -8);
+        ctx.quadraticCurveTo(74, -34, 52, -46);
+        ctx.quadraticCurveTo(26, -110, 14, -196);
+        ctx.fillStyle = gradient(ctx, 10, -150, 96, -20, ...paint.panel);
+        ctx.fill();
+        polygon(ctx, [[48, -100], [83, -69], [93, -30], [64, -47]], gradient(ctx, 48, -100, 93, -30, ...paint.flank));
+        polygon(ctx, [[0, -211], [12, -207], [28, -116], [20, -92], [0, -84]], gradient(ctx, 0, 0, 28, 0, side < 0 ? paint.bright : paint.accent, side < 0 ? paint.accent : paint.dark));
+      }
       // Mirror
       ctx.strokeStyle = "#12181f";
       ctx.lineWidth = 4;
@@ -341,10 +402,17 @@ const Cockpit = (() => {
       ctx.restore();
     }
     if (paint.number) {
-      ctx.fillStyle = "#0c1626";
-      ctx.font = "italic 900 21px 'Segoe UI', sans-serif";
+      ctx.fillStyle = "#f4f6f7";
       ctx.textAlign = "center";
-      ctx.fillText(paint.number, 0, -106);
+      ctx.font = "800 27px 'Segoe UI', sans-serif";
+      ctx.fillText(paint.number, 0, -122);
+      ctx.font = "800 8.5px 'Segoe UI', sans-serif";
+      ctx.fillText(paint.name, 0, -109);
+      // Round tip of the nose
+      ctx.fillStyle = "rgba(255, 255, 255, 0.1)";
+      ctx.beginPath();
+      ctx.ellipse(0, -205, 12, 6, 0, 0, 2 * Math.PI);
+      ctx.fill();
     }
     // Cockpit opening
     ctx.beginPath();
@@ -417,7 +485,7 @@ const Cockpit = (() => {
     texture(ctx, view, car, "grassCoarse", 9, 5, 70, 0.9);
     texture(ctx, view, car, "grassFine", 34, 1.2, 13, 0.85);
     road(ctx, view, track, car);
-    if (command?.line.length) plan(ctx, view, command.line, command.mapped);
+    if (command?.line.length) plan(ctx, view, command.line, command.mapped, car.livery === "team" ? [56, 182, 230] : [181, 250, 100]);
     objects(ctx, view, scene, track, sun);
     if (scene.theme.light < 1) {
       ctx.fillStyle = `rgba(20, 24, 40, ${(1 - scene.theme.light) * 0.6})`;
@@ -425,5 +493,5 @@ const Cockpit = (() => {
     }
     chassis(ctx, view, car);
   }
-  return { draw };
+  return { draw, liveries };
 })();

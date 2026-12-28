@@ -66,6 +66,7 @@ function chooseCar(name) {
   model = name === "team" ? teamModel : Physics;
   for (const button of document.querySelectorAll("[data-car]")) button.setAttribute("aria-pressed", button.dataset.car === name);
   byId("wheels").hidden = model !== teamModel;
+  document.documentElement.dataset.car = name;
   reset();
 }
 

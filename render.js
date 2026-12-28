@@ -130,13 +130,13 @@ const Renderer = (() => {
   }
 
   function vehicle(ctx, car, scale, compact = false) {
-    const team = car.livery === "team", accent = team ? "#ffcb2e" : "#a5e856";
+    const team = car.livery === "team", { accent, edge } = Cockpit.liveries[car.livery] || Cockpit.liveries.standard;
     ctx.save();
     ctx.translate(car.x, car.y);
     ctx.rotate(car.heading);
     if (compact) {
       ctx.scale(1 / scale, 1 / scale);
-      ctx.fillStyle = "#b5fa64";
+      ctx.fillStyle = accent;
       ctx.strokeStyle = "#121820";
       ctx.lineWidth = 1.6;
       ctx.beginPath();
@@ -189,11 +189,26 @@ const Renderer = (() => {
       }
     }
     shape([[1.24, 0], [1.24, 0.6], [1.46, 0.6], [1.5, 0]], "#1b222a");
-    shape([[1.42, 0], [1.42, 0.6], [1.46, 0.6], [1.5, 0]], accent);
+    shape([[1.42, 0], [1.42, 0.6], [1.46, 0.6], [1.5, 0]], team ? edge : accent);
     shape([[-1.1, 0], [-1.1, 0.5], [-0.88, 0.5], [-0.88, 0]], "#1b222a");
-    shape([[-0.95, 0], [-0.9, 0.2], [-0.5, 0.42], [0.1, 0.4], [0.5, 0.2], [1.4, 0.07], [1.42, 0]], team ? "#1b3158" : "#dfe7e9");
-    shape([[-0.5, 0.3], [-0.45, 0.42], [0.1, 0.4], [0.2, 0.33]], team ? "#ffcb2e" : "#2aa695");
-    shape([[0.45, 0], [0.5, 0.12], [1.4, 0.06], [1.42, 0]], accent);
+    shape([[-0.95, 0], [-0.9, 0.2], [-0.5, 0.42], [0.1, 0.4], [0.5, 0.2], [1.4, 0.07], [1.42, 0]], team ? "#1d2125" : "#dfe7e9");
+    shape([[-0.5, 0.3], [-0.45, 0.42], [0.1, 0.4], [0.2, 0.33]], team ? accent : "#2aa695");
+    if (team) {
+      // Flames on the flanks, wide square nose, rear wing with a red edge
+      shape([[0.2, 0], [0.3, 0.27], [1.25, 0.14], [1.5, 0.08], [1.52, 0]], "#262b30");
+      shape([[1.2, 0.13], [0.5, 0.25], [0.1, 0.34], [0.55, 0.19]], accent);
+      shape([[0.3, 0.3], [-0.2, 0.42], [-0.5, 0.42], [-0.1, 0.34]], edge);
+      shape([[-1.12, 0], [-1.12, 0.52], [-1.07, 0.52], [-1.07, 0]], edge);
+      ctx.save();
+      ctx.translate(0.78, 0);
+      ctx.rotate(Math.PI / 2);
+      ctx.scale(0.01, 0.01);
+      ctx.fillStyle = "#f4f6f7";
+      ctx.font = "800 24px 'Segoe UI', sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("E3", 0, 8);
+      ctx.restore();
+    } else shape([[0.45, 0], [0.5, 0.12], [1.4, 0.06], [1.42, 0]], accent);
     ctx.fillStyle = "#0c1218";
     ctx.beginPath();
     ctx.ellipse(0, 0, 0.36, 0.2, 0, 0, 2 * Math.PI);
@@ -335,7 +350,7 @@ const Renderer = (() => {
       if (!compact && command?.line.length) {
         const c = Math.cos(car.heading), s = Math.sin(car.heading);
         ctx.save();
-        ctx.strokeStyle = command.mapped ? "#b5fa64" : "#55e5b4cc";
+        ctx.strokeStyle = command.mapped ? Cockpit.liveries[car.livery || "standard"].accent : "#55e5b4cc";
         ctx.lineWidth = Math.max(0.14, 2.2 / scale);
         ctx.lineCap = "round";
         ctx.lineJoin = "round";
