@@ -19,11 +19,19 @@ class Driver {
   Command drive(const LidarScan& scan) {
     // +x forward, +y right. No vehicle pose or speed is supplied by the simulator.
     const int hits = cluster(scan);
+    if (scan.teamCar != teamCar) {
+      teamCar = scan.teamCar;
+      Vehicle::profile() = VehicleProfile();
+#ifdef TEAM_CAR
+      if (teamCar) Vehicle::profile() = TEAM_CAR();
+#endif
+      odometry.restart();
+    }
     bool sessionReset = false;
     const int count = odometry.update(scan.milliseconds, cones, coneSides, hits,
-                                      older, latest, linkLatency, sessionReset);
+                                      replies, linkLatency, sessionReset);
     if (sessionReset) {
-      older = latest = fullBrake;
+      for (Input& reply : replies) reply = fullBrake;
       corridor.observedWidth = 4.5f;
       filteredLimit = 0;
       trackMap.reset();
@@ -40,13 +48,18 @@ class Driver {
                                    travelled, odometry.elapsed);
     }
     odometry.vehicle.grip = trackMap.learned.grip();
-    corridor.gripScale = trackMap.learned.grip() / GripLearner::nominal;
+    corridor.gripScale = trackMap.learned.grip() / 1.45f * Vehicle::profile().discoveryShare;
     const Vehicle& vehicle = odometry.vehicle;
     // The reply takes effect one link latency after the scan, so plan from where the car will be then.
     ahead = vehicle;
     ahead.position = {};
     ahead.yaw = 0;
-    for (int i = 0; i < 4; ++i) ahead.advance(latest, linkLatency / 4);
+    const int late = Vehicle::profile().steerScansLate;
+    for (int i = 0; i < 4; ++i) ahead.advance({replies[late].steering, replies[0].throttle, replies[0].brake}, linkLatency / 4);
+    // A slow steering actuator still works through the older replies.
+    for (int k = late - 1; k >= 0; --k) {
+      for (int i = 0; i < 4; ++i) ahead.advance({replies[k].steering, replies[0].throttle, replies[0].brake}, 0.05f / 4);
+    }
     findCorridor(count, sessionReset);
     odometry.updateSides(coneSides, count);
     trackMap.update(odometry.pose, odometry.distance, cones, coneSides, hits, corridor);
@@ -71,6 +84,8 @@ class Driver {
                        ahead.position.y + goal.x * sinf(ahead.yaw) + goal.y * cosf(ahead.yaw)};
       if (attackMode) {
         filteredLimit = 0;
+        // At speed the nose points into the corner, because the rear axle slides a little.
+        reference.heading -= Vehicle::profile().rearSlip * ahead.speed * ahead.speed * reference.curvature;
         followLine(result, reference);
         trackMap.learned.observeTracking(trackMap.progress(), reference.lateral, reference.heading,
                                          ahead.speed - reference.speed);
@@ -78,8 +93,9 @@ class Driver {
         explore(result, goal, bend, count);
       }
     }
-    older = latest;
-    latest = {result.steering * 0.001f * Vehicle::maxSteering, result.throttle * 0.001f, result.brake * 0.001f};
+    replies[2] = replies[1];
+    replies[1] = replies[0];
+    replies[0] = {result.steering * 0.001f * Vehicle::profile().maxSteering, result.throttle * 0.001f, result.brake * 0.001f};
     return result;
   }
 
@@ -96,7 +112,8 @@ class Driver {
   Pose2D travelledTo = {};  // Map pose after the previous scan
   Odometry odometry;
   TrackMap trackMap;
-  Input older = fullBrake, latest = fullBrake;  // Replies to the two previous scans
+  bool teamCar = false;
+  Input replies[3] = {fullBrake, fullBrake, fullBrake};  // To the previous scans, newest first
   Vehicle ahead;  // Predicted state when the next reply takes effect, in the scan frame
   Corridor corridor, remembered;
   int rememberedAge = 0;
@@ -126,7 +143,7 @@ class Driver {
       const float ds = fmaxf(1.5f, corridor.gates[1].station - corridor.gates[0].station);
       if (v1 > v0) accelFF = bound((v1 * v1 - v0 * v0) / (2.0f * ds), 0.0f, 9.0f);
     }
-    chooseControl(result, atanf(Vehicle::wheelbase * curvature), filteredLimit, bend, accelFF, count);
+    chooseControl(result, Vehicle::steerFor(curvature, ahead.speed), filteredLimit, bend, accelFF, count);
   }
 
   // Pick the corridor from this scan, but do not let one bad scan replace a longer consistent one.
@@ -174,26 +191,28 @@ class Driver {
   // acceleration. The map profile already accounts for motor power, drag, downforce and grip.
   void followLine(Command& result, const TrackMap::Reference& ref) const {
     const float v = ahead.speed;
-    const float reach = 2.2f + 0.11f * v;
+    const float reach = 2.2f + Vehicle::profile().reachTime * v;
     const float curvature = ref.curvature - ref.lateral / (reach * reach) - 1.8f * sinf(ref.heading) / reach;
 
     // Slow down while far from the line: the profile is only valid on it.
     const float target = ref.speed * (1 - 0.25f * bound(fabsf(ref.lateral) - 0.35f, 0.0f, 1.0f));
     const float pressure = 0.6125f * v * v;
-    const float load = Vehicle::mass * 9.81f + 2.4f * pressure;
-    const float resist = 1.1f * pressure + 0.015f * load;
-    const float motor = fminf(3300.0f, 80000.0f * Vehicle::efficiency / fmaxf(v, 0.1f));
-    const float force = Vehicle::mass * (ref.accel + 4.0f * (target - v)) + resist;
-    const float throttle = bound(force / motor, 0.0f, 1.0f);
-    const float brake = force < -60.0f ? bound(-force / (ahead.grip * load), 0.0f, 1.0f) : 0.0f;
+    const VehicleProfile& car = Vehicle::profile();
+    const float load = car.mass * 9.81f + car.liftArea * pressure;
+    const float resist = car.dragArea * pressure + car.rolling * load;
+    const float motor = fmaxf(1, Vehicle::driveForce(v));
+    const float force = car.inertia * (ref.accel + 4.0f * (target - v)) + resist;
+    const float most = Vehicle::pedalLimit(curvature, v, ahead.grip, v - target);
+    const float throttle = bound(force / motor, 0.0f, car.sharedGrip ? fminf(1, most * ahead.grip * load / motor) : 1.0f);
+    const float brake = force < -60.0f ? bound(-force / (ahead.grip * load), 0.0f, most) : 0.0f;
     // Steering at the grip limit leaves nothing for the brakes: the car then holds its speed through the
     // corner and runs wide. Reserve the share of the friction circle that the requested braking needs.
-    const float braking = fminf(brake, 0.6f);
+    const float braking = car.sharedGrip ? fminf(brake / car.brakeShare, 0.8f) : fminf(brake, 0.6f);
     const float lateralGrip = 0.985f * ahead.grip * load * sqrtf(1 - braking * braking);
-    const float maxSteer = v < 2.5f ? Vehicle::maxSteering
-                                    : fminf(Vehicle::maxSteering, atanf(Vehicle::wheelbase * lateralGrip / (Vehicle::mass * v * v)));
-    const float angle = bound(atanf(Vehicle::wheelbase * curvature), -maxSteer, maxSteer);
-    result.steering = lroundf(1000 * angle / Vehicle::maxSteering);
+    const float maxSteer = v < 2.5f ? car.maxSteering
+                                    : fminf(car.maxSteering, atanf((car.wheelbase + car.understeer * v * v) * lateralGrip / (car.mass * v * v)));
+    const float angle = bound(Vehicle::steerFor(curvature, v), -maxSteer, maxSteer);
+    result.steering = lroundf(1000 * angle / car.maxSteering);
     result.throttle = lroundf(1000 * throttle);
     result.brake = lroundf(1000 * brake);
     result.targetSpeed = target;
@@ -266,14 +285,15 @@ class Driver {
 
   static void longitudinalControl(float target, float speed, float accelFF, float& throttle, float& brake) {
     const float pressure = 0.6125f * speed * speed;
-    const float load = Vehicle::mass * 9.81f + pressure * 2.4f;
-    const float resist = 1.1f * pressure + 0.015f * load;
-    const float motor = fminf(3300.0f, 80000.0f * Vehicle::efficiency / fmaxf(speed, 0.1f));
+    const VehicleProfile& car = Vehicle::profile();
+    const float load = car.mass * 9.81f + pressure * car.liftArea;
+    const float resist = car.dragArea * pressure + car.rolling * load;
+    const float motor = fmaxf(1, Vehicle::driveForce(speed));
     const float error = target - speed;
     if (error >= -0.15f) {
       // Torque-curve inverse feedforward (drag + rolling resistance + target acceleration).
       const float desiredAccel = fmaxf(0.0f, error * 4.8f + (error > 0.05f ? 0.5f * accelFF : 0.0f));
-      const float desiredForce = resist + Vehicle::mass * desiredAccel;
+      const float desiredForce = resist + car.inertia * desiredAccel;
       throttle = bound(desiredForce / motor, 0.0f, 1.0f);
       brake = 0.0f;
     } else if (error >= -0.85f) {
@@ -287,23 +307,25 @@ class Driver {
   }
 
   static float trailBrakeSteerLimit(float speed, float brake, float grip) {
-    if (speed < 2.5f) return Vehicle::maxSteering;
+    const VehicleProfile& car = Vehicle::profile();
+    if (speed < 2.5f) return car.maxSteering;
     const float pressure = 0.6125f * speed * speed;
-    const float load = Vehicle::mass * 9.81f + pressure * 2.4f;
-    const float maxLatAccel = grip * load / Vehicle::mass;
+    const float load = car.mass * 9.81f + pressure * car.liftArea;
+    const float maxLatAccel = grip * load / car.mass;
     // Giving up 30% of the lateral grip frees about 70% of the tire for braking.
     const float latShare = brake > 0.05f ? (1.0f - 0.3f * fminf(1.0f, brake * 1.2f)) : 0.98f;
     const float maxCurv = (latShare * maxLatAccel) / (speed * speed);
-    return fminf(Vehicle::maxSteering, atanf(Vehicle::wheelbase * maxCurv));
+    return fminf(car.maxSteering, Vehicle::steerFor(maxCurv, speed));
   }
 
   void chooseControl(Command& result, float steer, float limit, float bend,
                      float accelFF, int count) const {
     const float biases[] = {0, -0.035f, 0.035f, -0.075f, 0.075f};
-    constexpr float bodyHalfWidth = 1.12f;
+    const float bodyHalfWidth = Vehicle::profile().clearWidth;
     float best = 1e9f;
     // Receding horizon: evaluate steering and speed candidates along the corridor.
-    for (float bias : biases) {
+    for (int choice = 0; choice < Vehicle::profile().steerChoices; ++choice) {
+      const float bias = biases[choice];
       for (int option = 0; option < 3; ++option) {
         const float target = fmaxf(2.5f, limit - option * 1.5f);
         Vehicle predicted = ahead;
@@ -317,7 +339,13 @@ class Driver {
             const Point goal = aimFromPose(predicted.position, predicted.yaw, lookahead(predicted.speed, bend));
             const float curv = 2 * goal.y / fmaxf(1.0f, goal.x * goal.x + goal.y * goal.y);
             const float decay = step < 3 ? 0.7f : 0.3f;
-            rawAngle = atanf(Vehicle::wheelbase * curv) + bias * decay;
+            rawAngle = Vehicle::steerFor(curv, predicted.speed) + bias * decay;
+          }
+          if (Vehicle::profile().sharedGrip) {
+            const float most = Vehicle::pedalLimit(tanf(rawAngle) / Vehicle::profile().wheelbase, predicted.speed, predicted.grip,
+                                                   predicted.speed - target);
+            brake = fminf(brake, most);
+            throttle = fminf(throttle, most * predicted.grip * Vehicle::profile().mass * 9.81f / fmaxf(1, Vehicle::driveForce(predicted.speed)));
           }
           const float maxSteer = trailBrakeSteerLimit(predicted.speed, brake, predicted.grip);
           const float stepAngle = bound(rawAngle, -maxSteer, maxSteer);
@@ -339,7 +367,7 @@ class Driver {
         }
         if (cost < best) {
           best = cost;
-          result.steering = lroundf(1000 * firstAngle / Vehicle::maxSteering);
+          result.steering = lroundf(1000 * firstAngle / Vehicle::profile().maxSteering);
           result.throttle = lroundf(1000 * firstThrottle);
           result.brake = lroundf(1000 * firstBrake);
           result.targetSpeed = target;

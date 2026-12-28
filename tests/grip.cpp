@@ -18,7 +18,7 @@ static void corner(GripLearner& learner, int scans, float share) {
 int main() {
   GripLearner learner;
   for (int i = 0; i < 50; ++i) lap(learner);
-  assert(fabsf(at(learner, 5) - GripLearner::highestFactor) < 1e-4f);  // Upper bound
+  assert(fabsf(at(learner, 5) - GripLearner::highestFactor()) < 1e-4f);  // Upper bound
 
   // A failed section drops at once, its approach follows, the rest of the track does not.
   lap(learner, 10, 0.8f);
@@ -27,17 +27,17 @@ int main() {
   assert(at(learner, 20) > 1.03f && at(learner, 12) > 1.03f);
   // It recovers, but settles below the level that failed.
   for (int i = 0; i < 50; ++i) lap(learner);
-  assert(at(learner, 10) > failed && at(learner, 10) < GripLearner::highestFactor - 0.02f);
+  assert(at(learner, 10) > failed && at(learner, 10) < GripLearner::highestFactor() - 0.02f);
   for (int i = 0; i < 100; ++i) lap(learner, 10, 0.8f);
   assert(at(learner, 10) >= GripLearner::lowestFactor);  // Lower bound
 
   // No slip, or one disturbed scan, leaves the friction alone. Lasting slip finds the real value.
   learner.reset();
-  assert(at(learner, 10) == 1 && learner.grip() == GripLearner::nominal);
+  assert(at(learner, 10) == 1 && learner.grip() == GripLearner::nominal());
   corner(learner, 40, 1);
   corner(learner, 1, 0.4f);
   corner(learner, 40, 1);
-  assert(learner.grip() == GripLearner::nominal);
+  assert(learner.grip() == GripLearner::nominal());
   corner(learner, 30, 0.9f);
   const float expected = 0.9f * 0.062f * 225 / (9.81f + 0.6125f * 2.4f * 225 / 300);
   assert(fabsf(learner.grip() - expected) < 0.01f);
@@ -46,6 +46,6 @@ int main() {
   static TrackMap map;
   map.learned = learner;
   map.reset();
-  assert(map.learned.grip() == GripLearner::nominal && at(map.learned, 10) == 1);
+  assert(map.learned.grip() == GripLearner::nominal() && at(map.learned, 10) == 1);
   std::puts("Grip learning: bounds, approach penalty, slip detection and reset OK");
 }

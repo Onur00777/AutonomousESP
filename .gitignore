@@ -7,3 +7,6 @@
 /batch.exe
 /grip
 /grip.exe
+# Team data. Never commit: this repository is public.
+/private/
+/firmware/LidarReceiver/Ist27.h

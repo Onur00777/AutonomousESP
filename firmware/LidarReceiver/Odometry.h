@@ -33,6 +33,9 @@ class Odometry {
     initialized = false;
   }
 
+  // The next scan starts a new session.
+  void restart() { initialized = false; }
+
   // Restart mapping from the current position without losing speed or tracked cones.
   void rebase() {
     pose = {};
@@ -41,7 +44,7 @@ class Odometry {
 
   // Updates vehicle speed, global 2D pose, propagates Left/Right cone labels, and retains occluded cones.
   int update(uint32_t time, Point (&cones)[maxCones], int8_t (&sides)[maxCones], int detectedCount,
-             const Input& older, const Input& latest, float latency, bool& sessionReset) {
+             const Input (&replies)[3], float latency, bool& sessionReset) {
     sessionReset = false;
     memset(sides, 0, sizeof(sides));
     uint8_t nextAge[maxCones] = {};
@@ -73,8 +76,11 @@ class Odometry {
       for (int i = 0; i < substeps; ++i) {
         // The reply to the previous scan only reached the car after the link latency.
         const float since = (i + 0.5f) * subDt;
-        vehicle.advance(since >= 0.20f ? fullBrake : (since < latency ? older : latest), subDt);
-        requestedBend += tanf(vehicle.steering) / Vehicle::wheelbase / substeps;
+        const int newest = since < latency ? 1 : 0;
+        Input active = replies[newest];
+        active.steering = replies[newest + Vehicle::profile().steerScansLate].steering;
+        vehicle.advance(since >= 0.20f ? fullBrake : active, subDt);
+        requestedBend += vehicle.asked / substeps;
       }
       const float predictedSpeed = vehicle.speed;
       Point relPos = vehicle.position;

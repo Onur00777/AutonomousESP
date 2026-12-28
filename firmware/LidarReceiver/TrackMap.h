@@ -198,7 +198,7 @@ class TrackMap {
     out.lateral = ((pose.y - a.y) * d.x - (pose.x - a.x) * d.y) / chord +
                   0.5f * here.curvature * along * (1 - along) * chord * chord;
     out.heading = angleDelta(pose.yaw, here.yaw);
-    out.curvature = sampleStation(s + 0.03f * speed).curvature;
+    out.curvature = sampleStation(s + (0.03f + Vehicle::profile().yawTime) * speed).curvature;
     const float ds = fmaxf(0.6f, 0.08f * speed);
     const float v1 = sampleStation(s + ds).speed;
     out.speed = here.speed;
@@ -375,7 +375,7 @@ class TrackMap {
   float lastStation = 0;
   Reference offset = {};
   float blend = 0;
-  float profileGrip = GripLearner::nominal, draftGrip = GripLearner::nominal;
+  float profileGrip = GripLearner::nominal(), draftGrip = GripLearner::nominal();
 
   Point anchor[maxLandmarks];  // Landmark positions at closure: refinement may not move far from them
   int16_t nearby[maxLandmarks];
@@ -1027,7 +1027,7 @@ class TrackMap {
       normal[i] = {-sinf(draft[i].yaw), cosf(draft[i].yaw)};
       shift[i] = 0;
       // Body half width, cone radius and tracking reserve, plus nose overhang in tight corners.
-      maxOff[i] = bound(draft[i].halfWidth - 1.27f - 1.2f * fabsf(draft[i].curvature), 0.15f, 1.6f);
+      maxOff[i] = bound(draft[i].halfWidth - Vehicle::profile().lineReserve - Vehicle::profile().noseSwing * fabsf(draft[i].curvature), 0.15f, 1.6f);
       draft[i].racing = draft[i].center;
     }
   }
@@ -1072,9 +1072,10 @@ class TrackMap {
 
   // Closed-loop forward-backward velocity profile using EV power curve, aero drag/downforce, and friction circle.
   void computeSpeedProfile() {
-    constexpr float topSpeed = 45.0f;      // Above the drag-limited speed on these tracks
+    const VehicleProfile& car = Vehicle::profile();
+    const float topSpeed = car.topSpeed;
     // Shares of the grip used before learning. The section factors scale them, see Grip.h.
-    constexpr float lateralShare = 0.955f, driveShare = 0.98f, brakeShare = 0.94f;
+    const float lateralShare = car.lateralShare, driveShare = car.driveShare, brakeShare = car.brakeShare;
     draftGrip = learned.grip();
     float* grip = scratchBound;  // The racing line is finished with this buffer
     for (int i = 0; i < draftCount; ++i) grip[i] = draftGrip * learned.factor(draft[i].station / draftLength);
@@ -1086,7 +1087,7 @@ class TrackMap {
       // No curvature deadband here: at 28 m/s even 0.002 1/m is 8% of the grip.
       const float effK = fmaxf(0.0f, fmaxf(kCurr, 0.88f * fmaxf(kPrev, kNext)));
       const float baseLatGrip = lateralShare * grip[i] * 9.81f;
-      const float aeroLatFactor = lateralShare * grip[i] * 0.6125f * 2.4f / Vehicle::mass;
+      const float aeroLatFactor = lateralShare * grip[i] * 0.6125f * car.liftArea / car.mass;
       if (effK <= aeroLatFactor + 1e-4f) {
         draft[i].speed = topSpeed;
       } else {
@@ -1101,13 +1102,13 @@ class TrackMap {
         const float ds = length(difference(draft[next].racing, draft[i].racing));
         const float v = draft[i].speed;
         const float pressure = 0.6125f * v * v;
-        const float load = Vehicle::mass * 9.81f + pressure * 2.4f;
-        const float resist = 1.1f * pressure + 0.015f * load;
+        const float load = car.mass * 9.81f + pressure * car.liftArea;
+        const float resist = car.dragArea * pressure + car.rolling * load;
         const float traction = fminf(0.985f * draftGrip, driveShare * grip[i]) * load;
-        const float latForce = fminf(0.99f * traction, Vehicle::mass * v * v * fabsf(draft[i].curvature));
+        const float latForce = fminf(0.99f * traction, car.mass * v * v * fabsf(draft[i].curvature));
         const float availForce = sqrtf(fmaxf(0.0f, traction * traction - latForce * latForce));
-        const float motorForce = fminf(3300.0f, 80000.0f * Vehicle::efficiency / fmaxf(v, 1.0f));
-        const float netAccel = fmaxf(0.0f, (fminf(motorForce, availForce) - resist) / Vehicle::mass);
+        const float motorForce = Vehicle::driveForce(v, 1.0f);
+        const float netAccel = fmaxf(0.0f, (fminf(motorForce, availForce) - resist) / car.inertia);
         const float vNext = sqrtf(v * v + 2.0f * netAccel * ds);
         draft[next].speed = fminf(draft[next].speed, vNext);
       }
@@ -1120,13 +1121,13 @@ class TrackMap {
         const float ds = length(difference(draft[i].racing, draft[prev].racing));
         const float v = draft[i].speed;
         const float pressure = 0.6125f * v * v;
-        const float load = Vehicle::mass * 9.81f + pressure * 2.4f;
-        const float resist = 1.1f * pressure + 0.015f * load;
+        const float load = car.mass * 9.81f + pressure * car.liftArea;
+        const float resist = car.dragArea * pressure + car.rolling * load;
         const float traction = brakeShare * grip[prev] * load;
         const float maxK = fmaxf(fabsf(draft[prev].curvature), fabsf(draft[i].curvature));
-        const float latForce = fminf(0.98f * traction, Vehicle::mass * v * v * maxK);
+        const float latForce = fminf(0.98f * traction, car.mass * v * v * maxK);
         const float brakeForce = sqrtf(fmaxf(0.0f, traction * traction - latForce * latForce)) + 0.7f * resist;
-        const float decel = brakeForce / Vehicle::mass;
+        const float decel = brakeForce / car.inertia;
         const float vPrev = sqrtf(v * v + 2.0f * decel * ds);
         draft[prev].speed = fminf(draft[prev].speed, vPrev);
       }

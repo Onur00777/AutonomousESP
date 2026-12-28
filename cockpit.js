@@ -233,6 +233,11 @@ const Cockpit = (() => {
     polygon(ctx, [...edges[0], ...edges[1].reverse()], gradient(ctx, 0, far, 0, near, css(color, 0.45 * strength), css(color, 0.95 * strength)));
   }
 
+  const liveries = {
+    standard: { accent: "#b5fa64", bright: "#d9ff9f", dark: "#7fbd3c", panel: ["#ffffff", "#d3dde0", "#93a3aa"], flank: ["#35c0ab", "#14665f"], body: ["#22303c", "#131c25", "#080d12"] },
+    team: { accent: "#ffcb2e", bright: "#ffe488", dark: "#c48f0c", panel: ["#24406f", "#152a4d", "#0b172c"], flank: ["#ffcb2e", "#b37f08"], body: ["#1c2430", "#10161e", "#06090d"], number: "27" }
+  };
+
   function wheel(ctx, side, car) {
     ctx.save();
     ctx.translate(135, -110);
@@ -265,11 +270,16 @@ const Cockpit = (() => {
   }
 
   function chassis(ctx, view, car) {
-    const { width, height } = view;
+    const { width, height } = view, paint = liveries[car.livery] || liveries.standard;
     ctx.save();
     ctx.translate(width / 2, height);
     const size = Math.min(width / 1000, height / 640);
     ctx.scale(size, size);
+    // The four-wheel model knows its accelerations: lean out of corners and dive under braking.
+    if (car.wheels) {
+      ctx.rotate(-car.ay * 0.0011);
+      ctx.translate(0, car.ax * 0.5 + 5);
+    }
     ctx.lineCap = "round";
     ctx.fillStyle = gradient(ctx, 0, -190, 0, 0, "rgba(0, 0, 0, 0.12)", "rgba(0, 0, 0, 0.5)");
     ctx.beginPath();
@@ -281,7 +291,7 @@ const Cockpit = (() => {
       // Front wing with two elements and an end plate
       polygon(ctx, [[14, -164], [168, -172], [170, -160], [14, -150]], gradient(ctx, 0, -172, 0, -150, "#39424c", "#12171d"));
       polygon(ctx, [[22, -150], [166, -158], [168, -145], [22, -138]], gradient(ctx, 0, -158, 0, -138, "#2a323b", "#0c1015"));
-      polygon(ctx, [[14, -164], [168, -172], [168, -168.5], [14, -160]], "#b5fa64");
+      polygon(ctx, [[14, -164], [168, -172], [168, -168.5], [14, -160]], paint.accent);
       polygon(ctx, [[163, -192], [172, -188], [174, -140], [163, -138]], gradient(ctx, 163, 0, 174, 0, "#1a2027", "#4b5661"));
       // Suspension arms
       for (const [x, y, endX, endY, thick] of [[34, -150, 118, -124, 5], [40, -118, 118, -112, 5], [46, -78, 118, -100, 6], [40, -128, 122, -98, 3.5]]) {
@@ -297,17 +307,17 @@ const Cockpit = (() => {
       }
       wheel(ctx, side, car);
       // Body side, painted flank and nose
-      polygon(ctx, [[0, -212], [15, -208], [37, -120], [93, -68], [114, 4], [0, 4]], gradient(ctx, 0, 0, 114, 0, "#22303c", "#131c25", "#080d12"));
+      polygon(ctx, [[0, -212], [15, -208], [37, -120], [93, -68], [114, 4], [0, 4]], gradient(ctx, 0, 0, 114, 0, ...paint.body));
       ctx.beginPath();
       ctx.moveTo(14, -196);
       ctx.quadraticCurveTo(26, -118, 82, -69);
       ctx.quadraticCurveTo(94, -40, 96, -8);
       ctx.quadraticCurveTo(74, -34, 52, -46);
       ctx.quadraticCurveTo(26, -110, 14, -196);
-      ctx.fillStyle = gradient(ctx, 10, -150, 96, -20, "#ffffff", "#d3dde0", "#93a3aa");
+      ctx.fillStyle = gradient(ctx, 10, -150, 96, -20, ...paint.panel);
       ctx.fill();
-      polygon(ctx, [[48, -100], [83, -69], [93, -30], [64, -47]], gradient(ctx, 48, -100, 93, -30, "#35c0ab", "#14665f"));
-      polygon(ctx, [[0, -211], [12, -207], [28, -116], [20, -92], [0, -84]], gradient(ctx, 0, 0, 28, 0, side < 0 ? "#d9ff9f" : "#b5fa64", side < 0 ? "#9be04c" : "#7fbd3c"));
+      polygon(ctx, [[48, -100], [83, -69], [93, -30], [64, -47]], gradient(ctx, 48, -100, 93, -30, ...paint.flank));
+      polygon(ctx, [[0, -211], [12, -207], [28, -116], [20, -92], [0, -84]], gradient(ctx, 0, 0, 28, 0, side < 0 ? paint.bright : paint.accent, side < 0 ? paint.accent : paint.dark));
       // Mirror
       ctx.strokeStyle = "#12181f";
       ctx.lineWidth = 4;
@@ -324,6 +334,12 @@ const Cockpit = (() => {
       ctx.fillStyle = gradient(ctx, 0, -89, 0, -80, "#a9c3d6", "#5d6f62");
       ctx.fill();
       ctx.restore();
+    }
+    if (paint.number) {
+      ctx.fillStyle = "#0c1626";
+      ctx.font = "italic 900 21px 'Segoe UI', sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(paint.number, 0, -106);
     }
     // Cockpit opening
     ctx.beginPath();
@@ -362,7 +378,7 @@ const Cockpit = (() => {
       ctx.arc(-31.5 + 7 * i, -43, 2.3, 0, 2 * Math.PI);
       ctx.fill();
     }
-    ctx.fillStyle = "#b5fa64";
+    ctx.fillStyle = paint.accent;
     ctx.font = "bold 25px Consolas, monospace";
     ctx.textAlign = "center";
     ctx.fillText(kmh, 0, -18);

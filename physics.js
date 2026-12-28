@@ -79,5 +79,5 @@ const Physics = (() => {
     checkGate(track, car, previousX, previousY);
   }
 
-  return { spawn, step, maxSteering, vehicle };
+  return { spawn, step, distanceToRoad, checkGate, maxSteering, vehicle };
 })();

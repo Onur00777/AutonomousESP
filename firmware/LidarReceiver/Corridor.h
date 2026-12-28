@@ -161,7 +161,7 @@ struct Corridor {
       Gate& g = gates[i];
       const float before = gates[i ? i - 1 : 0].bend;
       const float after = gates[i + 1 < count ? i + 1 : i].bend;
-      const float margin = fmaxf(0, fminf(0.75f, g.width * 0.5f - 1.35f - 1.6f * fabsf(g.bend)));
+      const float margin = fmaxf(0, fminf(0.75f, g.width * 0.5f - Vehicle::profile().corridorReserve - 1.6f * fabsf(g.bend)));
       const float offset = count >= 3 ? bound(7.5f * g.bend - 3.4f * (before + after), -margin, margin) : 0;
       g.line = {g.center.x - sinf(g.yaw) * offset, g.center.y + cosf(g.yaw) * offset};
     }
@@ -213,6 +213,7 @@ struct Corridor {
     const float totalGrip0 = gripScale * (14.2f + 0.006f * v * v);
     const float latUsed0 = fminf(totalGrip0 * 0.92f, v * v * b0);
     const float availBrake0 = 0.75f * sqrtf(fmaxf(9.0f, totalGrip0 * totalGrip0 - latUsed0 * latUsed0));
-    speed = sqrtf(v * v + 2.0f * availBrake0 * fmaxf(0.0f, end));
+    const float late = availBrake0 * Vehicle::profile().reaction;
+    speed = sqrtf(late * late + v * v + 2.0f * availBrake0 * fmaxf(0.0f, end)) - late;
   }
 };

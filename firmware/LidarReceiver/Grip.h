@@ -10,11 +10,12 @@
 class GripLearner {
  public:
   static constexpr int sections = 32;
-  static constexpr float nominal = 1.45f;
-  static constexpr float lowestGrip = 1.1f;
-  static constexpr float lowestFactor = 0.85f, highestFactor = 1.04f;
+  static constexpr float lowestFactor = 0.85f;
+  static float highestFactor() { return Vehicle::profile().highestFactor; }
 
   void reset() { *this = GripLearner(); }
+
+  static float nominal() { return Vehicle::profile().grip; }
 
   float grip() const { return friction; }
 
@@ -44,7 +45,7 @@ class GripLearner {
     // or trail the motion by up to a scan: only a shortfall that survives both alignments is slip.
     const Turn& first = turns[next];
     const Turn& last = turns[(next + window - 1) % window];
-    const float weight = 9.81f + 0.6125f * 2.4f * speed * speed / Vehicle::mass;
+    const float weight = 9.81f + 0.6125f * Vehicle::profile().liftArea * speed * speed / Vehicle::profile().mass;
     const float asked = speed / weight * fminf(fabsf(sum.requested - first.requested) / (sum.dt - first.dt),
                                                fabsf(sum.requested - last.requested) / (sum.dt - last.dt));
     const float got = speed / weight * fmaxf(fabsf(sum.measured - first.measured) / (sum.dt - first.dt),
@@ -65,7 +66,7 @@ class GripLearner {
     worstSlip = fmaxf(worstSlip, asked / got - 1);
     if (++slipping < slipScans) return;
     slipped = true;
-    if (got < friction) friction = fmaxf(lowestGrip, friction + 0.4f * (got - friction));
+    if (got < friction) friction = fmaxf(Vehicle::profile().lowestGrip, friction + 0.4f * (got - friction));
   }
 
   // Tracking of the racing line at a position along the lap.
@@ -95,13 +96,13 @@ class GripLearner {
     }
     // One slip event may be a measurement error. Recover from it slowly, but not after a second one.
     if (slipped) ++slipLaps;
-    else if (slipLaps < 2) friction = fminf(nominal, friction + 0.015f);
+    else if (slipLaps < 2) friction = fminf(nominal(), friction + 0.015f);
     slipped = false;
   }
 
  private:
   struct Section {
-    float factor = 1, ceiling = highestFactor, strain = 0;
+    float factor = 1, ceiling = highestFactor(), strain = 0;
     bool seen = false, penalized = false;
   };
   Section section[sections];
@@ -113,7 +114,7 @@ class GripLearner {
   static constexpr float slipRatio = 1.05f, halfRatio = 1.04f;
   Turn turns[window] = {};
   int next = 0, filled = 0, slipping = 0, slipLaps = 0;
-  float friction = nominal, worstSlip = 0;
+  float friction = nominal(), worstSlip = 0;
   bool slipped = false;
 
   static int index(float along) { return int(bound(along, 0, 0.9999f) * sections); }

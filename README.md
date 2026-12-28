@@ -30,6 +30,20 @@ Mavi koniler sürüş yönüne göre sol sınırı, sarı koniler sağ sınırı
 
 İlk hareketle tur süresi başlar. Tur sayacı, pistin dörtte bir, yarı ve dörtte üç noktalarındaki kontrol çizgileri sırayla geçildikten sonra başlangıç çizgisi doğru yönde geçilince artar. Araç merkezinin pist dışına çıkması ek sürtünme yaratır. ESP32, konilere yaklaşan sürüş seçeneklerine ceza verir. Simülatörde konilerle fiziksel çarpışma modellenmiyor.
 
+## Takım aracı (IST27)
+
+Takım aracının verileri gizlidir ve bu depoda bulunmaz. `private/ist27.js` dosyası olan bilgisayarda sayfada **Araç** seçimi görünür. Dosya yoksa yalnızca standart araç vardır ve firmware de onsuz derlenir.
+
+`fourwheel.js` dört tekerli araç modelidir: Magic Formula lastik, kayma, yük aktarımı, teker başına motor, güç sınırı, kayma denetimi ve tork vektörleme. İçinde araç verisi yoktur. `tests/profile.cjs` bu modeli ölçer ve kartın kullanacağı profili `firmware/LidarReceiver/Ist27.h` dosyasına yazar. Bu iki dosya git'e girmez. Bunlarla derlenen firmware de veriyi içerir, paylaşılmamalıdır.
+
+```sh
+node tests/profile.cjs
+g++ -std=c++11 -O2 tests/vcu.cpp -o vcu
+node tests/team.cjs ./vcu --tracks 1-60 --laps 6
+```
+
+Kart, takım aracını paketin başlığından tanır: standart araçta `LDR2`, takım aracında `LDRT`. Paketin geri kalanı aynıdır.
+
 ## Simülasyon sınırları
 
 - `track.js` kapalı bir kübik B-spline üretir. Viraj yarıçapını ve uzak pist bölümleri arasındaki mesafeyi kontrol eder. Pist geometrisi simülatörün dünya modelidir.

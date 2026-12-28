@@ -1,0 +1,130 @@
+// Closed-loop runs of the team car on many tracks at once. Needs private/ist27.js and a vcu built with Ist27.h.
+// node tests/team.cjs ./vcu [--tracks 1-100] [--laps 5] [--delay 25-42] [--loss 1] [--grip 1] [--level hard] [--trace seed]
+const { fork, spawn } = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const option = (name, fallback) => {
+  const i = process.argv.indexOf("--" + name);
+  return i < 0 ? fallback : process.argv[i + 1];
+};
+const range = text => { const [a, b = a] = String(text).split("-").map(Number); return [a, b]; };
+const [first, last] = range(option("tracks", "1-100"));
+const laps = Number(option("laps", 5)), loss = Number(option("loss", 1)) / 100, friction = Number(option("grip", 1));
+const [least, most] = range(option("delay", "25-42"));
+const levels = option("level") ? [option("level")] : ["easy", "medium", "hard"];
+const trace = option("trace");
+
+function load() {
+  const read = name => fs.readFileSync(path.join(__dirname, "..", name), "utf8");
+  const source = ["track.js", "physics.js", "lidar.js", "fourwheel.js", "private/ist27.js"].map(read).join("\n");
+  return vm.runInNewContext(source + "\n({ Track, Physics, Lidar, FourWheel, TeamCar })");
+}
+
+async function work(jobs, report) {
+  const { Track, Lidar, FourWheel, TeamCar } = load();
+  const model = FourWheel.create({ ...TeamCar, friction });
+  const vcu = spawn(process.argv[2]);
+  let buffer = Buffer.alloc(0), wake = null, sequence = 0;
+  vcu.stdout.on("data", chunk => { buffer = buffer.length ? Buffer.concat([buffer, chunk]) : chunk; wake?.(); });
+  async function exchange(distances, time) {
+    const packet = Lidar.packet(distances, sequence++ >>> 0, time, true);
+    vcu.stdin.write(packet);
+    while (buffer.length < 56) await new Promise(resolve => { wake = resolve; });
+    const command = Lidar.decodeCommand(buffer.subarray(0, 56));
+    buffer = buffer.subarray(56);
+    return command;
+  }
+  for (const { level, seed } of jobs) {
+    const track = Track.generate(seed * 7777, level);
+    const car = model.spawn(track);
+    let state = seed;
+    const random = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296;
+    const run = { level, seed, times: [], contacts: [], gap: [], result: "ok", mapped: false, slide: 0, where: [] };
+    const pending = [], touched = new Set();
+    let active = { steering: 0, throttle: 0, brake: 1 }, answered = 0, arrival = 0, lap = 0;
+    run.gap[0] = 9;
+    run.contacts[0] = 0;
+    for (let tick = 0; car.laps < laps; tick++) {
+      if (tick > 120 * 60 * laps) { run.result = "stuck in lap " + (car.laps + 1); break; }
+      if (tick % 6 === 0) {
+        const lost = random() < loss, scan = Lidar.scan(track.cones, car, true, random);
+        if (!lost || random() < 0.5) {
+          const command = await exchange(scan, tick / 6 * 50);
+          if (!lost) {
+            arrival = Math.max(arrival, tick + Math.round((least + random() * (most - least)) * 0.12));
+            pending.push({ at: arrival, tick, command });
+          }
+          run.mapped ||= command.mapped;
+          if (trace) console.log(tick / 6, "lap" + (car.laps + 1), "v", car.speed.toFixed(1), "est", command.speed.toFixed(1), "tgt", command.targetSpeed.toFixed(1),
+            "st", command.steering.toFixed(2), "thr", command.throttle.toFixed(2), "br", command.brake.toFixed(2), "ay", car.ay.toFixed(1), "off", nearest(track, car).toFixed(2),
+            "slip", Math.max(...car.wheels.map(w => Math.abs(w.slip))).toFixed(2), "beta", (Math.atan2(car.vy, Math.max(1, car.vx)) * 57.3).toFixed(1), command.mapped ? "map" : "");
+        }
+      }
+      while (pending.length && pending[0].at <= tick) ({ command: active, tick: answered } = pending.shift());
+      model.step(track, car, tick - answered > 24 ? { steering: 0, throttle: 0, brake: 1 } : active, 1 / 120);
+      if (car.offTrack) { run.result = "off in lap " + (car.laps + 1); break; }
+      if (car.laps > lap) {
+        run.times.push(car.elapsed - run.times.reduce((a, b) => a + b, 0));
+        lap = car.laps;
+        run.gap[lap] = 9;
+        run.contacts[lap] = 0;
+        touched.clear();
+      }
+      if (tick % 2) continue;
+      run.slide = Math.max(run.slide, Math.abs(Math.atan2(car.vy, Math.max(3, car.vx))));
+      const c = Math.cos(car.heading), s = Math.sin(car.heading), body = TeamCar.body;
+      track.cones.forEach((cone, k) => {
+        const dx = cone.x - car.x, dy = cone.y - car.y;
+        if (Math.abs(dx) > 4 || Math.abs(dy) > 4) return;
+        const x = c * dx + s * dy, y = Math.abs(c * dy - s * dx);
+        const gap = Math.hypot(Math.max(0, x - body.front, -body.rear - x), Math.max(0, y - body.halfWidth)) - 0.16;
+        run.gap[lap] = Math.min(run.gap[lap], gap);
+        if (gap < 0 && !touched.has(k)) { touched.add(k); run.contacts[lap]++; run.where.push([lap + 1, x, c * dy - s * dx, car.steering, car.speed, car.ay].map(value => Number(value.toFixed(2)))); }
+      });
+    }
+    report(run);
+  }
+  vcu.stdin.end();
+}
+
+const nearest = (track, car) => Math.sqrt(track.center.reduce((best, p) => Math.min(best, (p.x - car.x) ** 2 + (p.y - car.y) ** 2), 1e9));
+
+function print(runs) {
+  let failed = 0;
+  for (const level of levels) {
+    const mine = runs.filter(run => run.level === level).sort((a, b) => a.seed - b.seed);
+    const bad = mine.filter(run => run.result !== "ok"), sum = values => values.reduce((a, b) => a + b, 0);
+    failed += bad.length;
+    const later = mine.map(run => sum(run.contacts.slice(1)));
+    const times = Array.from({ length: laps }, (_, i) => {
+      const done = mine.filter(run => run.times.length > i);
+      return done.length ? (sum(done.map(run => run.times[i])) / done.length).toFixed(3) : "-";
+    });
+    console.log(`${level.padEnd(6)} ${mine.length} runs | not finished ${bad.length} (lap 2+: ${bad.filter(run => run.times.length).length}) | contacts lap 1: ${sum(mine.map(run => run.contacts[0]))}, ` +
+      `lap 2+: ${sum(later)} (${later.filter(Boolean).length} runs) | min gap lap 2+: ${Math.min(...mine.flatMap(run => run.gap.slice(1))).toFixed(2)} m | not mapped ${mine.filter(run => !run.mapped).length} | ` +
+      `largest slide ${(Math.max(...mine.map(run => run.slide)) * 57.3).toFixed(0)} deg\n       lap time ${times.join(" ")}`);
+    if (option("where")) console.log("       contacts [lap, cone x, cone y, steering, speed, ay]: " + mine.flatMap(run => run.where.map(w => run.seed + ":" + w.join())).slice(0, 40).join("  "));
+    if (bad.length) console.log("       " + bad.slice(0, 14).map(run => run.seed + " " + run.result).join(", "));
+  }
+  process.exitCode = failed ? 1 : 0;
+}
+
+if (process.send) {
+  process.on("message", jobs => work(jobs, run => process.send(run)).then(() => process.disconnect()));
+} else if (trace) {
+  work([{ level: levels[0], seed: Number(trace) }], run => console.log(run));
+} else {
+  const jobs = [], runs = [];
+  for (let seed = first; seed <= last; seed++) for (const level of levels) jobs.push({ level, seed });
+  const count = Math.min(jobs.length, Math.max(1, Math.floor(os.cpus().length * 0.75)));
+  let open = count;
+  for (let i = 0; i < count; i++) {
+    const child = fork(__filename, process.argv.slice(2));
+    child.on("message", run => runs.push(run));
+    child.on("exit", () => { if (--open === 0) print(runs); });
+    child.send(jobs.filter((_, k) => k % count === i));
+  }
+}

@@ -117,6 +117,7 @@ const Renderer = (() => {
   }
 
   function vehicle(ctx, car, scale, compact = false) {
+    const team = car.livery === "team", accent = team ? "#ffcb2e" : "#a5e856";
     ctx.save();
     ctx.translate(car.x, car.y);
     ctx.rotate(car.heading);
@@ -139,6 +140,7 @@ const Renderer = (() => {
     // Maintain a legible marker in the overview. Close views use metre dimensions.
     const size = Math.max(1, 23 / scale);
     ctx.scale(size, size);
+    if (car.wheels) ctx.translate(0.75, 0);  // The position is the rear axle
     const shape = (points, color) => {
       for (const side of [1, -1]) {
         ctx.beginPath();
@@ -174,11 +176,11 @@ const Renderer = (() => {
       }
     }
     shape([[1.24, 0], [1.24, 0.6], [1.46, 0.6], [1.5, 0]], "#1b222a");
-    shape([[1.42, 0], [1.42, 0.6], [1.46, 0.6], [1.5, 0]], "#b5fa64");
+    shape([[1.42, 0], [1.42, 0.6], [1.46, 0.6], [1.5, 0]], accent);
     shape([[-1.1, 0], [-1.1, 0.5], [-0.88, 0.5], [-0.88, 0]], "#1b222a");
-    shape([[-0.95, 0], [-0.9, 0.2], [-0.5, 0.42], [0.1, 0.4], [0.5, 0.2], [1.4, 0.07], [1.42, 0]], "#dfe7e9");
-    shape([[-0.5, 0.3], [-0.45, 0.42], [0.1, 0.4], [0.2, 0.33]], "#2aa695");
-    shape([[0.45, 0], [0.5, 0.12], [1.4, 0.06], [1.42, 0]], "#a5e856");
+    shape([[-0.95, 0], [-0.9, 0.2], [-0.5, 0.42], [0.1, 0.4], [0.5, 0.2], [1.4, 0.07], [1.42, 0]], team ? "#1b3158" : "#dfe7e9");
+    shape([[-0.5, 0.3], [-0.45, 0.42], [0.1, 0.4], [0.2, 0.33]], team ? "#ffcb2e" : "#2aa695");
+    shape([[0.45, 0], [0.5, 0.12], [1.4, 0.06], [1.42, 0]], accent);
     ctx.fillStyle = "#0c1218";
     ctx.beginPath();
     ctx.ellipse(0, 0, 0.36, 0.2, 0, 0, 2 * Math.PI);

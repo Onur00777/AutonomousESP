@@ -18,13 +18,14 @@ struct LidarScan {
   uint32_t sequence;
   uint32_t milliseconds;
   uint16_t distances[360];
+  bool teamCar = false;  // Drive the team car instead of the default one
 };
 
 class LidarDecoder {
  public:
   bool push(uint8_t byte, LidarScan& scan) {
     buffer[used++] = byte;
-    if (used <= 4 && memcmp(buffer, "LDR2", used) != 0) {
+    if (used <= 4 && !header(buffer, used)) {
       used = byte == 'L' ? 1 : 0;
       buffer[0] = byte;
       return false;
@@ -34,6 +35,7 @@ class LidarDecoder {
       resync();
       return false;
     }
+    scan.teamCar = buffer[3] == 'T';
     scan.sequence = read32(4);
     scan.milliseconds = read32(8);
     for (int i = 0; i < 360; ++i) {
@@ -48,6 +50,14 @@ class LidarDecoder {
   uint8_t buffer[736];
   size_t used = 0;
 
+  // LDR2: scan for the default car. LDRT: the same for the team car, only if this build knows it.
+  static bool header(const uint8_t* bytes, size_t size) {
+#ifdef TEAM_CAR
+    if (memcmp(bytes, "LDRT", size) == 0) return true;
+#endif
+    return memcmp(bytes, "LDR2", size) == 0;
+  }
+
   uint32_t read32(size_t pos) const {
     uint32_t value = 0;
     for (int i = 0; i < 4; ++i) {
@@ -60,7 +70,7 @@ class LidarDecoder {
   void resync() {
     for (size_t i = 1; i < used; ++i) {
       size_t remaining = used - i;
-      if (memcmp(buffer + i, "LDR2", remaining < 4 ? remaining : 4) == 0) {
+      if (header(buffer + i, remaining < 4 ? remaining : 4)) {
         memmove(buffer, buffer + i, remaining);
         used = remaining;
         return;

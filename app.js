@@ -10,17 +10,21 @@ let paused = false, camera = "cockpit", zoom = 1;
 let accumulator = 0;
 let ticks = 0, sequence = 0, distances;
 let lapTimes = [];
+// The team car appears only where its data file is present.
+const teamModel = typeof TeamCar === "undefined" ? null : FourWheel.create(TeamCar);
+let model = Physics;
 
 function sample() {
   distances = Lidar.scan(track.cones, car, byId("noise").checked);
   const hits = distances.filter(mm => mm > 0).length;
   byId("scanInfo").textContent = "LiDAR · 20 Hz · " + hits + "/360 ölçüm";
-  if (!paused) SerialLink.send(distances, sequence++ >>> 0, Math.round(ticks * 1000 / 120));
+  if (!paused) SerialLink.send(distances, sequence++ >>> 0, Math.round(ticks * 1000 / 120), model === teamModel);
 }
 
 function reset() {
   SerialLink.invalidate();
-  car = Physics.spawn(track);
+  car = model.spawn(track);
+  car.livery = model === teamModel ? "team" : "standard";
   ticks = 0;
   accumulator = 0;
   lapTimes = [];
@@ -43,6 +47,37 @@ function useTrack(next, source) {
   byId("cones").textContent = track.cones.length;
   setCamera(camera);
   reset();
+}
+
+function chooseCar(name) {
+  model = name === "team" ? teamModel : Physics;
+  for (const button of document.querySelectorAll("[data-car]")) button.setAttribute("aria-pressed", button.dataset.car === name);
+  byId("wheels").hidden = model !== teamModel;
+  reset();
+}
+
+// Front left, front right, rear left, rear right
+const wheelCards = ["Ön sol", "Ön sağ", "Arka sol", "Arka sağ"].map(name => {
+  const card = document.createElement("div"), bar = document.createElement("i");
+  const [title, torque, slip] = ["b", "span", "span"].map(tag => document.createElement(tag));
+  title.textContent = name;
+  card.append(title, torque, slip, bar);
+  byId("wheelGrid").append(card);
+  return { card, bar, torque, slip };
+});
+
+function showWheels() {
+  const g = 9.81;
+  byId("force").textContent = (Math.abs(car.ay) / g).toFixed(2) + " g yanal · " + (car.ax / g).toFixed(2) + " g boyuna";
+  car.wheels.forEach((wheel, i) => {
+    const { card, bar, torque, slip } = wheelCards[i];
+    torque.textContent = Math.round(wheel.torque) + " Nm";
+    slip.textContent = "kayma %" + Math.round(Math.min(1, Math.abs(wheel.slip)) * 100);
+    // The bar shows the wheel load, full at twice its share at rest.
+    bar.style.width = Math.min(100, wheel.load / (model.spec.mass * g / 2) * 100) + "%";
+    card.classList.toggle("braking", wheel.torque < -5);
+    card.classList.toggle("sliding", Math.abs(wheel.slip) > 0.12 || Math.abs(wheel.angle) > 0.14);
+  });
 }
 
 function drawTrack() {
@@ -109,7 +144,7 @@ function updateDisplay() {
     byId(id).style.width = percent;
     byId(id + "Value").textContent = percent;
   }
-  const angle = car.steering / Physics.maxSteering * 50;
+  const angle = car.steering / model.maxSteering * 50;
   byId("steer").style.left = 50 + Math.min(0, angle) + "%";
   byId("steer").style.width = Math.abs(angle) + "%";
   byId("angle").textContent = Math.round(car.steering * 180 / Math.PI) + "°";
@@ -117,6 +152,7 @@ function updateDisplay() {
   byId("time").textContent = formatTime(car.lapTime);
   byId("best").textContent = car.best === null ? "—" : formatTime(car.best);
   byId("warning").hidden = !car.offTrack;
+  if (car.wheels) showWheels();
 }
 
 for (const button of levels) {
@@ -131,6 +167,8 @@ byId("generator").onsubmit = event => {
   generate(byId("seed").valueAsNumber);
   byId("seed").blur();
 };
+byId("cars").hidden = !teamModel;
+for (const button of document.querySelectorAll("[data-car]")) button.onclick = () => chooseCar(button.dataset.car);
 byId("shuffle").onclick = randomTrack;
 byId("openEditor").onclick = drawTrack;
 byId("pause").onclick = pause;
@@ -160,13 +198,13 @@ function frame(now) {
   byId("status").classList.toggle("paused", !command);
   byId("perception").textContent = command ? "ESP32 · " +
     (command.mapped ? "Global çizgi · " : "SLAM keşif · ") + command.cones + " koni · " +
-    (command.speed * 3.6).toFixed(1) + " km/sa" : "ESP32 · Komut bekleniyor";
+    (command.speed * 3.6).toFixed(1) + " km/sa" : (model === teamModel ? "ESP32 · Komut yok: kartta IST27 firmware'i olmalı" : "ESP32 · Komut bekleniyor");
   byId("targetSpeed").textContent = command ? (command.targetSpeed * 3.6).toFixed(1) + " km/sa" : "—";
   if (!paused) {
     accumulator += elapsed;
     while (accumulator >= dt) {
       const laps = car.laps, lapTime = car.lapTime + dt;
-      Physics.step(track, car, command || stop, dt);
+      model.step(track, car, command || stop, dt);
       if (car.laps > laps) {
         lapTimes.push(lapTime);
         showLaps();

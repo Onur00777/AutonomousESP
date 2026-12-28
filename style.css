@@ -73,6 +73,15 @@ aside {
   overflow-y: auto;
   border-right: 1px solid var(--line);
 }
+.cars { padding: 16px 22px 0; }
+.cars .levelLabel { margin-top: 0; }
+#wheels { margin-bottom: 14px; }
+.wheelGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+.wheelGrid div { position: relative; overflow: hidden; display: grid; gap: 2px; padding: 7px 9px 10px; border-radius: 7px; background: #1b242e; border: 1px solid #26323e; font: 12px Consolas, monospace; color: #c6d1db; }
+.wheelGrid b { font: 600 11px 'Segoe UI', sans-serif; color: var(--muted); }
+.wheelGrid i { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--mint); }
+.wheelGrid .braking i { background: #ff6c64; }
+.wheelGrid .sliding { border-color: #ffd054; }
 form, section { padding: clamp(18px, 3vh, 30px) 24px; }
 form { border-bottom: 1px solid var(--line); }
 h2 { font-size: 17px; font-weight: 600; margin-bottom: 20px; justify-content: space-between; }

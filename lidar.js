@@ -61,10 +61,10 @@ const Lidar = (() => {
     return (crc ^ 0xffffffff) >>> 0;
   }
 
-  function packet(distances, sequence, milliseconds) {
+  function packet(distances, sequence, milliseconds, teamCar = false) {
     const bytes = new Uint8Array(16 + count * 2);
     const view = new DataView(bytes.buffer);
-    bytes.set([0x4c, 0x44, 0x52, 0x32]); // LDR2
+    bytes.set([0x4c, 0x44, 0x52, teamCar ? 0x54 : 0x32]); // LDR2, or LDRT for the team car
     view.setUint32(4, sequence, true);
     view.setUint32(8, milliseconds, true);
     for (let i = 0; i < count; i++) view.setUint16(12 + 2 * i, distances[i], true);

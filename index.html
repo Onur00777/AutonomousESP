@@ -8,6 +8,9 @@
   <script defer src="track.js"></script>
   <script defer src="drawn.js"></script>
   <script defer src="physics.js"></script>
+  <script defer src="fourwheel.js"></script>
+  <!-- Team data, only on the team's own computers. Without it the page offers the standard car alone. -->
+  <script defer src="private/ist27.js"></script>
   <script defer src="lidar.js"></script>
   <script defer src="serial.js"></script>
   <script defer src="scenery.js"></script>
@@ -30,6 +33,13 @@
   </header>
   <main>
     <aside>
+      <div class="cars" id="cars" hidden>
+        <div class="levelLabel" id="carLabel">Araç</div>
+        <div class="segments" role="group" aria-labelledby="carLabel">
+          <button type="button" data-car="standard" aria-pressed="true">Standart</button>
+          <button type="button" data-car="team" aria-pressed="false">IST27</button>
+        </div>
+      </div>
       <form id="generator">
         <h2>Pist <span class="mode" id="source"></span></h2>
         <div class="levelLabel" id="levelLabel">Zorluk</div>
@@ -68,6 +78,10 @@
           <div><dt>Tepe hız</dt><dd id="peak"></dd></div>
           <div><dt>Motor gücü</dt><dd id="power"></dd></div>
         </dl>
+        <div id="wheels" hidden>
+          <div class="meter">Tekerler <span id="force"></span></div>
+          <div class="wheelGrid" id="wheelGrid"></div>
+        </div>
         <div class="meter">Gaz <span id="gasValue"></span></div>
         <div class="bar"><i id="gas"></i></div>
         <div class="meter">Fren <span id="brakeValue"></span></div>
