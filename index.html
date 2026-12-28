@@ -13,6 +13,7 @@
   <script defer src="private/ist27.js"></script>
   <script defer src="lidar.js"></script>
   <script defer src="sensors.js"></script>
+  <script defer src="cones.js"></script>
   <script defer src="serial.js"></script>
   <script defer src="scenery.js"></script>
   <script defer src="cockpit.js"></script>
@@ -54,6 +55,13 @@
           <option value="stuck">Arka sağ teker sensörü takıldı</option>
           <option value="imu">IMU dondu</option>
         </select>
+        <div class="levelLabel damage">Pisti boz <span id="damageInfo"></span></div>
+        <div class="buttonRow">
+          <button type="button" id="takeCones" title="Rastgele 5 koniyi kaldır">5 eksilt</button>
+          <button type="button" id="dropCones" title="Rastgele 5 koniyi devir">5 devir</button>
+          <button type="button" id="repair">Onar</button>
+        </div>
+        <button type="button" class="secondary" id="cut" title="0,7 saniye boyunca araca komut ulaşmaz">Bağlantıyı 0,7 sn kes</button>
       </div>
       <form id="generator">
         <h2>Pist <span class="mode" id="source"></span></h2>

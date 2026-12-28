@@ -101,6 +101,18 @@ const Renderer = (() => {
     ctx.restore();
     for (const cone of track.cones) {
       const radius = Math.max(0.16, 3 / scale);
+      if (cone.down) {
+        // Lying on its side
+        ctx.save();
+        ctx.translate(cone.x, cone.y);
+        ctx.rotate(cone.x * 7);
+        ctx.fillStyle = cone.side === "left" ? "#2f7ff0" : "#ffc627";
+        ctx.beginPath();
+        for (const [px, py] of [[-1, -1], [2.4, -0.25], [2.4, 0.25], [-1, 1]]) ctx.lineTo(px * radius, py * radius);
+        ctx.fill();
+        ctx.restore();
+        continue;
+      }
       ctx.fillStyle = "#0009";
       ctx.beginPath();
       ctx.arc(cone.x + radius * 0.35, cone.y + radius * 0.4, radius * 1.1, 0, 2 * Math.PI);
@@ -254,8 +266,9 @@ const Renderer = (() => {
       const ratio = camera === "cockpit" || camera === "follow" ? Math.min(1.5, window.devicePixelRatio) : window.devicePixelRatio;
       const width = canvas.clientWidth, height = canvas.clientHeight;
       if (!width || !height) return;
+      placed.delete(canvas);
       if (camera === "cockpit") {
-        const view = [width, height, ratio, zoom, car.x, car.y, car.heading, car.steering, camera].join(",");
+        const view = [width, height, ratio, zoom, car.x, car.y, car.heading, car.steering, camera, track.damage].join(",");
         if (cachedView === view && cachedTrack === track && lastCommand === command) return;
         if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
           canvas.width = Math.round(width * ratio);
@@ -292,7 +305,8 @@ const Renderer = (() => {
         Math.min((width - (compact ? 16 : 46)) / (box.width + track.width + 4),
           (height - (compact ? 16 : 132)) / (box.height + track.width + 4)));
       const x = follow ? car.x : box.x, y = follow ? car.y : box.y;
-      const view = [width, height, ratio, x, y, scale].join(",");
+      placed.set(canvas, { x, y, scale });
+      const view = [width, height, ratio, x, y, scale, track.damage].join(",");
       const vehiclePose = [car.x, car.y, car.heading, car.steering].join(",");
       if (cachedTrack === track && cachedView === view && lastVehicle === vehiclePose && lastCommand === command) return;
       lastVehicle = vehiclePose;
@@ -335,5 +349,14 @@ const Renderer = (() => {
       vehicle(ctx, car, scale, compact);
     };
   }
-  return { create, grid, road, terrain };
+  // Track coordinates under the pointer in the views from above, with the reach of a click in metres.
+  const placed = new WeakMap();
+  function locate(canvas, event) {
+    const view = placed.get(canvas), box = canvas.getBoundingClientRect();
+    if (!view) return null;
+    return { x: view.x + (event.clientX - box.left - box.width / 2) / view.scale,
+      y: view.y + (event.clientY - box.top - box.height / 2) / view.scale, reach: Math.max(0.5, 12 / view.scale) };
+  }
+
+  return { create, grid, road, terrain, locate };
 })();

@@ -28,7 +28,7 @@ Mavi koniler sürüş yönüne göre sol sınırı, sarı koniler sağ sınırı
 
 **Kokpit** perspektif kamerayı, mini haritayı ve ESP32'nin hesapladığı sürüş çizgisini gösterir. **Araç takibi** üstten kamerayı araca sabitler. **Genel** tüm pisti gösterir. **LiDAR** ham noktaları, sürüş çizgisini ve hedefi araç koordinatlarında gösterir.
 
-İlk hareketle tur süresi başlar. Tur sayacı, pistin dörtte bir, yarı ve dörtte üç noktalarındaki kontrol çizgileri sırayla geçildikten sonra başlangıç çizgisi doğru yönde geçilince artar. Araç merkezinin pist dışına çıkması ek sürtünme yaratır. ESP32, konilere yaklaşan sürüş seçeneklerine ceza verir. Simülatörde konilerle fiziksel çarpışma modellenmiyor.
+İlk hareketle tur süresi başlar. Tur sayacı, pistin dörtte bir, yarı ve dörtte üç noktalarındaki kontrol çizgileri sırayla geçildikten sonra başlangıç çizgisi doğru yönde geçilince artar. Araç merkezinin pist dışına çıkması ek sürtünme yaratır. ESP32, konilere yaklaşan sürüş seçeneklerine ceza verir. Çarpılan koni devrilir, araca kuvvet uygulamaz.
 
 ## Takım aracı (IST27)
 
@@ -60,6 +60,19 @@ node tests/team.cjs ./vcu --car standard --fault imu --tracks 1-12 --laps 3
 ```
 
 Paket başlığı `LDS2` (takım aracında `LDST`) olur ve 904 bayttır: sensörsüz paketin CRC'sinden önce 12 örnek, her biri 7 × int16 (ax, ay cm/s², dönüş hızı mrad/s, dört teker hızı cm/s). Yanıt `VCU3` 64 bayttır, `VCU2`'ye tutunma, kayma, çekiş sınırı ve sensör durumunu ekler. Eski paketler de çalışır.
+
+## Bozuk pist ve kopan bağlantı
+
+- **Eksik koni:** Bir sırada boşluk varsa yol karşı sıradan devam ettirilir. Koni ancak iki tarama üst üste görünmezse ve arabaya yakınsa eksik sayılır. LiDAR'ın tek seferlik kaçırdığı koninin yeri önceki taramadan alınır.
+- **Devrilen koni:** Görünmesi gerekirken görünmeyen koni haritadan gizlenir. Yolun dışına düşen koni haritanın yanlış olduğunu göstermez.
+- **Güvenli duruş:** Yol kaybolursa veya 200 ms komut gelmezse araç direksiyonu birden düzeltmez, yavaşça bırakarak frenler.
+
+Sayfadaki **Pisti boz** düğmeleri koni eksiltir ve devirir. **Genel** ve **Araç takibi** görünümünde koniye tıklamak onu devirir. Aracın çarptığı koni de devrilir. `cones.js` bunları orijinal pisti değiştirmeden yapar.
+
+```sh
+node tests/team.cjs ./vcu --car standard --missing 12 --tracks 1-40 --laps 2
+node tests/team.cjs ./vcu --car standard --knock 8 --cut 0.7 --tracks 1-24 --laps 3
+```
 
 ## Simülasyon sınırları
 

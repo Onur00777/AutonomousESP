@@ -99,6 +99,7 @@ class Driver {
         explore(result, goal, bend, count);
       }
     }
+    if (!corridor.count) stopOnArc(result);
     result.sensing = odometry.sensing;
     if (odometry.sensing) limitSlip(result, sessionReset);
     replies[2] = replies[1];
@@ -133,6 +134,15 @@ class Driver {
 
   static float lookahead(float speed, float bend) {
     return bound((3.0f + 0.28f * speed) / (1 + 4.0f * bend), 2.5f, 9.5f);
+  }
+
+  // The way is lost. Straightening the wheels would leave the road at the next bend, and braking with all the
+  // grip leaves none for turning: stay on the arc and let the steering fade out.
+  void stopOnArc(Command& result) {
+    const VehicleProfile& car = Vehicle::profile();
+    const float angle = 0.93f * replies[0].steering;
+    result.steering = lroundf(1000 * angle / car.maxSteering);
+    result.brake = lroundf(1000 * Vehicle::pedalLimit(tanf(angle) / car.wheelbase, ahead.speed, ahead.grip));
   }
 
   // Compare what the tyres were asked for with what the IMU and the wheels felt during the last scan.

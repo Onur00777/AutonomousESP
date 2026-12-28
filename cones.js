@@ -49,5 +49,12 @@ const Cones = (() => {
     return count;
   }
 
-  return { damage, remove, knock, knockRandom, hit, gap, standardBody };
+  // What the car does by itself when no reply arrives: brake, and let the steering fade instead of dropping it.
+  // Full braking would leave the tyres nothing to turn with.
+  function halt(last, dt) {
+    const steering = last.steering * Math.exp(-dt / 0.7);
+    return { steering, throttle: 0, brake: 1 - 0.45 * Math.min(1, Math.abs(steering) / 0.25) };
+  }
+
+  return { damage, remove, knock, knockRandom, hit, gap, standardBody, halt };
 })();

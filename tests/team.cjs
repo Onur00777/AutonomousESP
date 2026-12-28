@@ -1,5 +1,6 @@
 // Closed-loop runs of either car on many tracks at once. The team car needs private/ist27.js and a vcu built with Ist27.h.
 // --missing N (cones gone from the start), --knock N (knocked over after the first lap), --hits on (touched cones fall over)
+// --cut S (no reply reaches the car for S seconds, about every 6 s), --halt straight (steer straight ahead then)
 // --car standard|team, --sensors off, --fault wheel|stuck|imu (after 8 s), --slip off (the car's own slip control)
 // node tests/team.cjs ./vcu [--tracks 1-100] [--laps 5] [--delay 25-42] [--loss 1] [--grip 1] [--level hard] [--trace seed]
 const { fork, spawn } = require("node:child_process");
@@ -19,6 +20,7 @@ const [least, most] = range(option("delay", "25-42"));
 const levels = option("level") ? [option("level")] : ["easy", "medium", "hard"];
 const trace = option("trace"), team = option("car", "team") === "team", sensing = option("sensors", "on") === "on";
 const missing = Number(option("missing", 0)), knocked = Number(option("knock", 0)), hits = option("hits") === "on";
+const cut = Number(option("cut", 0)), straight = option("halt") === "straight";
 const fault = option("fault"), faultAt = Number(option("after", 8));
 
 function load() {
@@ -54,7 +56,7 @@ async function work(jobs, report) {
     const sensors = Sensors.create(random);
     let speedError = 0, scans = 0, lowest = 9;
     const pending = [], touched = new Set();
-    let active = { steering: 0, throttle: 0, brake: 1 }, answered = 0, arrival = 0, lap = 0;
+    let active = { steering: 0, throttle: 0, brake: 1 }, answered = 0, arrival = 0, lap = 0, silent = 0, halt = null;
     run.gap[0] = 9;
     run.contacts[0] = 0;
     for (let tick = 0; car.laps < laps; tick++) {
@@ -76,7 +78,10 @@ async function work(jobs, report) {
         }
       }
       while (pending.length && pending[0].at <= tick) ({ command: active, tick: answered } = pending.shift());
-      model.step(track, car, tick - answered > 24 ? { steering: 0, throttle: 0, brake: 1 } : active, 1 / 120);
+      if (cut && car.elapsed > 3 && random() < 1 / 720) silent = Math.max(silent, tick + cut * 120);
+      const old = tick < silent || tick - answered > 24;
+      halt = old ? straight ? { steering: 0, throttle: 0, brake: 1 } : Cones.halt(halt || active, 1 / 120) : null;
+      model.step(track, car, halt || active, 1 / 120);
       if (sensing) sensors.read(car, 1 / 120, fault && car.elapsed > faultAt ? fault : null);
       if (car.offTrack) { run.result = "off in lap " + (car.laps + 1); break; }
       if (car.laps > lap) {

@@ -4,7 +4,7 @@ const byId = id => document.getElementById(id);
 const draw = Renderer.create(byId("world"));
 const drawMap = Renderer.create(byId("minimap"));
 const levels = document.querySelectorAll("[data-level]");
-let track, car, currentSeed;
+let track, car, currentSeed, wholeCones;
 let difficulty = "medium";
 let paused = false, camera = "cockpit", zoom = 1;
 let accumulator = 0;
@@ -29,6 +29,8 @@ function reset() {
   car.livery = model === teamModel ? "team" : "standard";
   sensors = Sensors.create();
   setGround(ground);
+  halted = null;
+  lastCommand = { throttle: 0, brake: 1, steering: 0 };
   ticks = 0;
   accumulator = 0;
   lapTimes = [];
@@ -44,11 +46,14 @@ function generate(seed) {
 }
 
 function useTrack(next, source) {
-  track = next;
+  // Work on a copy: cones may fall over or be taken away.
+  wholeCones = next.cones;
+  track = Cones.damage(next);
   byId("source").textContent = source;
   byId("length").textContent = Math.round(track.length) + " m";
   byId("width").textContent = track.width.toLocaleString("tr-TR") + " m";
   byId("cones").textContent = track.cones.length;
+  conesChanged();
   setCamera(camera);
   reset();
 }
@@ -112,6 +117,19 @@ function showWheels() {
     card.classList.toggle("braking", wheel.torque < -5);
     card.classList.toggle("sliding", Math.abs(wheel.slip) > 0.12 || Math.abs(wheel.angle) > 0.14);
   });
+}
+
+// After cones have moved or gone. The views redraw their cached ground when `damage` changes.
+function conesChanged() {
+  track.damage = (track.damage || 0) + 1;
+  const down = track.cones.filter(cone => cone.down).length, gone = wholeCones.length - track.cones.length;
+  byId("damageInfo").textContent = [gone && gone + " eksik", down && down + " devrik"].filter(Boolean).join(" · ");
+  byId("cones").textContent = track.cones.length;
+}
+
+function repair() {
+  track.cones = Cones.damage({ cones: wholeCones }).cones;
+  conesChanged();
 }
 
 function drawTrack() {
@@ -201,6 +219,19 @@ byId("generator").onsubmit = event => {
   generate(byId("seed").valueAsNumber);
   byId("seed").blur();
 };
+byId("takeCones").onclick = () => { Cones.remove(track, 5); conesChanged(); };
+byId("dropCones").onclick = () => { Cones.knockRandom(track, 5); conesChanged(); };
+byId("repair").onclick = repair;
+byId("cut").onclick = () => { silentUntil = performance.now() + 700; };
+// In the views from above a click knocks over the cone under the pointer.
+byId("world").onclick = event => {
+  const place = Renderer.locate(byId("world"), event);
+  if (!place) return;
+  const near = track.cones.filter(cone => !cone.down && Math.hypot(cone.x - place.x, cone.y - place.y) < place.reach);
+  if (!near.length) return;
+  Cones.knock(track, near[0]);
+  conesChanged();
+};
 byId("cars").hidden = !teamModel;
 for (const button of document.querySelectorAll("[data-car]")) button.onclick = () => chooseCar(button.dataset.car);
 for (const button of document.querySelectorAll("[data-ground]")) button.onclick = () => setGround(Number(button.dataset.ground));
@@ -220,13 +251,14 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden && !paused && !Editor.isOpen()) pause();
 });
 
-const stop = { throttle: 0, brake: 1, steering: 0 };
+let silentUntil = 0, halted = null, lastCommand = { throttle: 0, brake: 1, steering: 0 };
 const dt = 1 / 120;
 let lastFrame = performance.now();
 function frame(now) {
   const elapsed = Math.min(0.1, (now - lastFrame) / 1000);
   lastFrame = now;
-  const command = SerialLink.current();
+  const command = now < silentUntil ? null : SerialLink.current();
+  if (command) lastCommand = command;
   byId("status").textContent = paused ? "Duraklatıldı" : !command ? "VCU bekleniyor" :
     command.mapped ? "Harita kilitli · Tam gaz" :
     command.target.x ? "Keşif turu · SLAM" : "Koridor bekleniyor";
@@ -240,7 +272,9 @@ function frame(now) {
     accumulator += elapsed;
     while (accumulator >= dt) {
       const laps = car.laps, lapTime = car.lapTime + dt;
-      model.step(track, car, command || stop, dt);
+      halted = command ? null : Cones.halt(halted || lastCommand, dt);
+      model.step(track, car, command || halted, dt);
+      if (Cones.hit(track, car, model === teamModel ? TeamCar.body : Cones.standardBody)) conesChanged();
       if (car.laps > laps) {
         lapTimes.push(lapTime);
         showLaps();

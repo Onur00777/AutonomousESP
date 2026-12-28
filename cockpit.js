@@ -168,7 +168,7 @@ const Cockpit = (() => {
     return [side, canvas];
   }));
 
-  function cone(ctx, x, y, scale, side, sun) {
+  function cone(ctx, x, y, scale, side, sun, down) {
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(scale, scale);
@@ -178,6 +178,11 @@ const Cockpit = (() => {
     ctx.beginPath();
     ctx.ellipse(0, 0.01, 0.26, 0.06, 0, 0, 2 * Math.PI);
     ctx.fill();
+    if (down) {
+      ctx.translate(0, -0.12);
+      ctx.rotate(1.62);
+      ctx.translate(0, 0.25);
+    }
     ctx.drawImage(cones[side], -0.25, -0.585, 0.5, 0.633);
     ctx.restore();
   }
@@ -187,17 +192,17 @@ const Cockpit = (() => {
     const items = [];
     for (const p of track.cones) {
       const q = local(p);
-      if (q.x > -3.5 && Math.abs(q.y) < (q.x + back) * width / focal) items.push({ depth: q.x, q, side: p.side });
+      if (q.x > -3.5 && Math.abs(q.y) < (q.x + back) * width / focal) items.push({ depth: q.x, q, side: p.side, down: p.down });
     }
     for (const tree of scene.trees) {
       const q = local(tree);
       if (q.x > 0 && Math.abs(q.y) < (q.x + back) * width / focal + 4) items.push({ depth: q.x, q, tree });
     }
     items.sort((a, b) => b.depth - a.depth);
-    for (const { q, side, tree } of items) {
+    for (const { q, side, down, tree } of items) {
       const [x, y] = project(q), scale = focal / (q.x + back);
       if (side) {
-        cone(ctx, x, y, scale, side, sun);
+        cone(ctx, x, y, scale, side, sun, down);
         continue;
       }
       const high = 7 * tree.size * scale, wide = high * 200 / 280;

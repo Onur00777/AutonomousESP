@@ -77,6 +77,9 @@ aside {
 .cars .levelLabel { margin-top: 0; }
 #wheels { margin-bottom: 14px; }
 .cars label { margin: 12px 0 8px; }
+.levelLabel.damage { display: flex; justify-content: space-between; margin: 14px 0 0; }
+.damage span { color: #ffd054; }
+.cars .buttonRow { margin-top: 8px; }
 select { width: 100%; height: 38px; padding: 0 10px; border: 1px solid #303b47; border-radius: 8px; background: #1b242e; color: inherit; font: inherit; font-size: 13px; }
 select:focus-visible { outline: 2px solid var(--mint); }
 #feeling { margin-bottom: 14px; }
