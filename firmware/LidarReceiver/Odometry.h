@@ -9,6 +9,7 @@ struct TrackedCone {
   Point pos;
   int8_t side;  // -1 left, +1 right, 0 unknown
   uint8_t age;
+  float evidence;  // Collected over the scans, positive for a cone
 };
 
 struct Pose2D {
@@ -23,6 +24,7 @@ class Odometry {
   MotionFilter sensors;
   bool sensing = false;  // The last scan came with motion samples
   uint64_t confirmed = 0;  // Cones of the last scan that the one before showed as well
+  float evidence[maxCones] = {};  // For each cone of the last update
   bool fused = false;    // They were good enough to measure the motion. If not, model and LiDAR do it alone.
   Pose2D pose = {};
   float distance = 0;
@@ -50,9 +52,12 @@ class Odometry {
 
   // Updates vehicle speed, global 2D pose, propagates Left/Right cone labels, and retains occluded cones.
   int update(const LidarScan& scan, Point (&cones)[maxCones], int8_t (&sides)[maxCones], int detectedCount,
+             const float* looks,
              const Input (&replies)[3], float latency, bool& sessionReset) {
     const uint32_t time = scan.milliseconds;
     sessionReset = false;
+    // The first look decides alone, with some goodwill: a missed cone is worse than a wrong one.
+    for (int i = 0; i < detectedCount; ++i) evidence[i] = looks[i] + 1.5f;
     sensing = scan.hasMotion;
     memset(sides, 0, sizeof(sides));
     uint8_t nextAge[maxCones] = {};
@@ -209,6 +214,7 @@ class Odometry {
         for (int i = 0; i < detectedCount; ++i) {
           if (matchForCurr[i] < 0) continue;
           ++matchedCount;
+          evidence[i] = bound(0.92f * previous[matchForCurr[i]].evidence + looks[i], -12, 12);
           confirmed |= uint64_t(1) << i;
         }
         if (matchedCount >= 4) {
@@ -220,6 +226,7 @@ class Odometry {
             cones[count] = local;
             sides[count] = previous[j].side;
             nextAge[count] = previous[j].age + 1;
+            evidence[count] = previous[j].evidence;
             ++count;
           }
         }
@@ -256,7 +263,7 @@ class Odometry {
                     const uint8_t (&ages)[maxCones], int count) {
     previousCount = count;
     for (int i = 0; i < count; ++i) {
-      previous[i] = {cones[i], sides[i], ages[i]};
+      previous[i] = {cones[i], sides[i], ages[i], evidence[i]};
     }
   }
 };

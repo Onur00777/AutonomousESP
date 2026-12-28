@@ -13,8 +13,8 @@ const Missions = (() => {
   };
   const radius = 9.125, lap = 2 * Math.PI * radius, entry = 15;
 
-  // Mission and number of laps in one byte, for the scan packet.
-  const encode = name => list[name].code << 6 | list[name].laps;
+  // Mission, cone recognition and number of laps in one byte, for the scan packet.
+  const encode = (name, recognize = false) => list[name].code << 6 | (recognize ? 32 : 0) | list[name].laps;
 
   function finishTrack(center, width, cones, length) {
     const left = [], right = [];

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ConeNet.h"
 #include "Corridor.h"
 #include "KnownLayout.h"
 #include "LidarDecoder.h"
@@ -17,13 +18,15 @@ struct Command {
   bool sensing;
   float grip, slip, pedalLimit;
   uint16_t health;  // Bits 0-3: wheel sensors in use, 4: IMU in use, 5: mission finished, 8-13: laps driven
+  bool recognizing;
+  uint64_t coneMask;  // Bit k: group k of the scan is a cone
 };
 
 class Driver {
  public:
   Command drive(const LidarScan& scan) {
     // +x forward, +y right. No vehicle pose or speed is supplied by the simulator.
-    const int hits = cluster(scan);
+    int hits = cluster(scan);
     if (scan.teamCar != teamCar) {
       teamCar = scan.teamCar;
       Vehicle::profile() = VehicleProfile();
@@ -32,8 +35,9 @@ class Driver {
 #endif
       odometry.restart();
     }
+    recognizing = scan.recognize;
     bool sessionReset = false;
-    const int count = odometry.update(scan, cones, coneSides, hits,
+    int count = odometry.update(scan, cones, coneSides, hits, looks,
                                       replies, linkLatency, sessionReset);
     if (sessionReset) {
       for (Input& reply : replies) reply = fullBrake;
@@ -46,6 +50,9 @@ class Driver {
       stopAt = 1e9f;
       odometry.pose = layout.begin(Mission(scan.mission));
     }
+    const int followed = count;
+    coneMask = 0;
+    if (scan.recognize) keepCones(hits, count);
     if (layout.active()) layout.correct(odometry.pose, cones, hits);
     else trackMap.localize(odometry.pose, odometry.distance, cones, coneSides, hits);
     if (trackMap.lost()) {
@@ -76,7 +83,14 @@ class Driver {
     }
     if (layout.active()) return remember(driveLayout(hits), sessionReset);
     findCorridor(count, sessionReset);
-    odometry.updateSides(coneSides, count);
+    if (scan.recognize) {
+      // Back to the numbering of the odometry
+      int8_t sides[Odometry::maxCones] = {};
+      for (int i = 0; i < count; ++i) sides[origin[i]] = coneSides[i];
+      odometry.updateSides(sides, followed);
+    } else {
+      odometry.updateSides(coneSides, count);
+    }
     trackMap.update(odometry.pose, odometry.distance, cones, coneSides, hits, corridor);
     travelledTo = odometry.pose;
     TrackMap::Reference reference;
@@ -121,6 +135,8 @@ class Driver {
   // Last steps for every reply: sensor feedback, and keeping it for the next prediction.
   Command remember(Command result, bool sessionReset) {
     result.sensing = odometry.sensing;
+    result.recognizing = recognizing;
+    result.coneMask = coneMask;
     if (odometry.sensing) limitSlip(result, sessionReset);
     replies[2] = replies[1];
     replies[1] = replies[0];
@@ -133,6 +149,10 @@ class Driver {
 
   Point cones[Odometry::maxCones];
   int8_t coneSides[Odometry::maxCones] = {};
+  ScanClusters clusters;
+  float looks[ScanClusters::capacity] = {};
+  uint8_t origin[Odometry::maxCones] = {};
+  uint64_t coneMask = 0;  // Groups of the last scan that count as cones
   float filteredLimit = 0;
   Pose2D travelledTo = {};  // Map pose after the previous scan
   Odometry odometry;
@@ -144,6 +164,7 @@ class Driver {
   int rememberedAge = 0;
   static constexpr float slipTarget = 0.13f;
   float pedalScale = 1;
+  bool recognizing = false;
   int wideScans = 0;
   KnownLayout layout;
   Pose2D startLine = {};  // In the frame of the map, which begins anew when a map is given up
@@ -525,34 +546,37 @@ class Driver {
     }
   }
 
+  // Every group of returns, and what the network makes of its shape.
   int cluster(const LidarScan& scan) {
-    int count = 0, last = -10, hits = 0;
-    Point sum = {}, previous = {};
-    // Start behind the vehicle so a cone straddling 359/0 stays in one cluster.
-    for (int i = 0; i <= 360; ++i) {
-      const int degree = (i + 180) % 360;
-      const uint16_t mm = i < 360 ? scan.distances[degree] : 0;
-      if (!mm && i < 360) continue;
-      const float angle = degree * 0.01745329252f;
-      const float range = mm * 0.001f;
-      const Point p = {range * cosf(angle), range * sinf(angle)};
-      if (hits && (!mm || i - last > 2 || hypotf(p.x - previous.x, p.y - previous.y) > 0.35f)) {
-        const float length = hypotf(sum.x, sum.y);
-        if (length > 0 && count < 64) {
-          // Approximate the cone centre from its visible face.
-          const float scale = 1.0f / hits + 0.13f / length;
-          cones[count++] = {sum.x * scale, sum.y * scale};
-        }
-        hits = 0;
-        sum = {};
-      }
-      if (!mm) break;
-      sum.x += p.x;
-      sum.y += p.y;
-      previous = p;
-      last = i;
-      ++hits;
+    clusters.find(scan);
+    for (int i = 0; i < clusters.count; ++i) {
+      cones[i] = clusters.centers[i];
+      looks[i] = 0;
+      if (!scan.recognize) continue;
+      float features[ScanClusters::featureCount];
+      clusters.describe(i, features);
+      looks[i] = bound(ConeNet::evidence(features), -3, 3);
     }
-    return count;
+    return clusters.count;
+  }
+
+  // Leave out what is no cone. The odometry keeps following everything: a barrier stands as still as a cone.
+  void keepCones(int& hits, int& count) {
+    int kept = 0, keptHits = 0;
+    uint64_t confirmed = 0;
+    for (int i = 0; i < count; ++i) {
+      if (odometry.evidence[i] < 0) continue;
+      if (i < hits) {
+        ++keptHits;
+        coneMask |= uint64_t(1) << i;
+      }
+      if (odometry.confirmed & (uint64_t(1) << i)) confirmed |= uint64_t(1) << kept;
+      cones[kept] = cones[i];
+      coneSides[kept] = coneSides[i];
+      origin[kept++] = uint8_t(i);
+    }
+    odometry.confirmed = confirmed;
+    count = kept;
+    hits = keptHits;
   }
 };

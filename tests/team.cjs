@@ -1,4 +1,6 @@
 // Closed-loop runs of either car on many tracks at once. The team car needs private/ist27.js and a vcu built with Ist27.h.
+// --net off (do not tell cones from other objects)
+// --objects N (people, tyres, barriers, grass, posts and boxes beside the track)
 // --missing N (cones gone from the start), --knock N (knocked over after the first lap), --hits on (touched cones fall over)
 // --cut S (no reply reaches the car for S seconds, about every 6 s), --halt straight (steer straight ahead then)
 // --mission autocross|trackdrive|acceleration|skidpad (the referee of missions.js judges it)
@@ -20,6 +22,8 @@ const laps = Number(option("laps", 5)), loss = Number(option("loss", 1)) / 100, 
 const [least, most] = range(option("delay", "25-42"));
 const levels = ["acceleration", "skidpad"].includes(option("mission")) ? [option("mission")] : option("level") ? [option("level")] : ["easy", "medium", "hard"];
 const trace = option("trace"), team = option("car", "team") === "team", sensing = option("sensors", "on") === "on";
+const recognize = option("net", "on") === "on";
+const objectCount = Number(option("objects", 0));
 const missing = Number(option("missing", 0)), knocked = Number(option("knock", 0)), hits = option("hits") === "on";
 const cut = Number(option("cut", 0)), straight = option("halt") === "straight";
 const mission = option("mission", "free");
@@ -27,21 +31,21 @@ const fault = option("fault"), faultAt = Number(option("after", 8));
 
 function load() {
   const read = name => fs.readFileSync(path.join(__dirname, "..", name), "utf8");
-  const source = ["track.js", "physics.js", "lidar.js", "sensors.js", "cones.js", "missions.js", ...(team ? ["fourwheel.js", "private/ist27.js"] : [])].map(read).join("\n");
-  return vm.runInNewContext(source + (team ? "\n({ Track, Physics, Lidar, Sensors, Cones, Missions, FourWheel, TeamCar })" : "\n({ Track, Physics, Lidar, Sensors, Cones, Missions })"));
+  const source = ["track.js", "physics.js", "lidar.js", "sensors.js", "cones.js", "missions.js", "objects.js", ...(team ? ["fourwheel.js", "private/ist27.js"] : [])].map(read).join("\n");
+  return vm.runInNewContext(source + (team ? "\n({ Track, Physics, Lidar, Sensors, Cones, Missions, Objects, FourWheel, TeamCar })" : "\n({ Track, Physics, Lidar, Sensors, Cones, Missions, Objects })"));
 }
 
 async function work(jobs, report) {
-  const { Track, Physics, Lidar, Sensors, Cones, Missions, FourWheel, TeamCar } = load();
+  const { Track, Physics, Lidar, Sensors, Cones, Missions, Objects, FourWheel, TeamCar } = load();
   const model = team ? FourWheel.create({ ...TeamCar, friction, ...(option("slip") === "off" ? { slipControl: false } : {}) }) : Physics;
   const body = team ? TeamCar.body : { halfWidth: 0.6, front: 1.5, rear: 1.1 };
   if (!team) Physics.vehicle.grip *= friction;
   const vcu = spawn(process.argv[2]);
   let buffer = Buffer.alloc(0), wake = null, sequence = 0;
   vcu.stdout.on("data", chunk => { buffer = buffer.length ? Buffer.concat([buffer, chunk]) : chunk; wake?.(); });
-  const reply = sensing ? 64 : 56;
+  const reply = !sensing ? 56 : recognize ? 72 : 64;
   async function exchange(distances, time, motion) {
-    const packet = Lidar.packet(distances, sequence++ >>> 0, time, team, motion, Missions.encode(mission));
+    const packet = Lidar.packet(distances, sequence++ >>> 0, time, team, motion, Missions.encode(mission, recognize));
     vcu.stdin.write(packet);
     while (buffer.length < reply) await new Promise(resolve => { wake = resolve; });
     const command = Lidar.decodeCommand(buffer.subarray(0, reply));
@@ -54,6 +58,7 @@ async function work(jobs, report) {
     const car = model.spawn(track);
     let state = seed;
     const random = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296;
+    const objects = objectCount ? Objects.place(track, objectCount, random) : [];
     if (missing) Cones.remove(track, missing, random);
     const run = { level, seed, times: [], contacts: [], gap: [], result: "ok", mapped: false, slide: 0, where: [] };
     const sensors = Sensors.create(random);
@@ -65,7 +70,7 @@ async function work(jobs, report) {
     for (let tick = 0; mission !== "free" || car.laps < laps; tick++) {
       if (tick > 120 * 60 * laps) { run.result = "stuck in lap " + (car.laps + 1); break; }
       if (tick % 6 === 0) {
-        const lost = random() < loss, scan = Lidar.scan(track.cones, car, true, random);
+        const lost = random() < loss, scan = Lidar.scan(track.cones, car, true, random, Objects.shapes(objects));
         if (!lost || random() < 0.5) {
           const command = await exchange(scan, tick / 6 * 50, sensing ? sensors.latest(car) : null);
           if (car.elapsed > 1) { speedError += (command.speed - car.speed) ** 2; scans++; }
@@ -85,6 +90,7 @@ async function work(jobs, report) {
       const old = tick < silent || tick - answered > 24;
       halt = old ? straight ? { steering: 0, throttle: 0, brake: 1 } : Cones.halt(halt || active, 1 / 120) : null;
       model.step(track, car, halt || active, 1 / 120);
+      if (objects.length) Objects.move(objects, 1 / 120);
       if (sensing) sensors.read(car, 1 / 120, fault && car.elapsed > faultAt ? fault : null);
       if (mission !== "free") {
         const state = referee.update(car, 1 / 120);

@@ -22,6 +22,7 @@ struct LidarScan {
   bool teamCar = false;  // Drive the team car instead of the default one
   uint8_t mission = 0;   // What to drive, see Mission in KnownLayout.h
   uint8_t laps = 0;      // Laps to drive before stopping, 0 for ever
+  bool recognize = false;  // Tell cones from other objects
   bool hasMotion = false;
   MotionSample motion[motionSamples];  // At 120 Hz, oldest first. The last one belongs to the scan.
 };
@@ -44,10 +45,11 @@ class LidarDecoder {
     }
     scan.teamCar = buffer[3] == 'T';
     scan.sequence = read32(4);
-    // The time has 24 bits. The byte above holds the mission (2 bits) and its laps (6 bits).
+    // The time has 24 bits. The byte above: mission (2 bits), recognize (1), laps (5).
     scan.milliseconds = read32(8) & 0xffffff;
     scan.mission = buffer[11] >> 6;
-    scan.laps = buffer[11] & 63;
+    scan.recognize = buffer[11] & 32;
+    scan.laps = buffer[11] & 31;
     for (int i = 0; i < 360; ++i) {
       const int pos = 12 + 2 * i;
       scan.distances[i] = buffer[pos] | (buffer[pos + 1] << 8);

@@ -9,7 +9,39 @@ const Lidar = (() => {
     return { x: Math.cos(angle), y: Math.sin(angle) };
   });
 
-  function scan(cones, car, noisy = true, random = Math.random) {
+  // Distances to the pieces of other objects, see objects.js.
+  function scanOthers(shapes, car, distances, random) {
+    const cos = Math.cos(car.heading), sin = Math.sin(car.heading);
+    const local = (px, py) => {
+      const dx = px - car.x, dy = py - car.y;
+      return [cos * dx + sin * dy, cos * dy - sin * dx];
+    };
+    for (const shape of shapes) {
+      const [x, y] = local(shape.x, shape.y);
+      if (Math.hypot(x, y) > range + 4) continue;
+      const [x2, y2] = shape.x2 === undefined ? [] : local(shape.x2, shape.y2);
+      for (let i = 0; i < count; i++) {
+        const ray = rays[i];
+        let hit;
+        if (x2 === undefined) {
+          const along = x * ray.x + y * ray.y, lateral = x * ray.y - y * ray.x;
+          if (along < 0 || Math.abs(lateral) > shape.r) continue;
+          hit = along - Math.sqrt(shape.r ** 2 - lateral ** 2);
+        } else {
+          const wx = x2 - x, wy = y2 - y, across = ray.x * wy - ray.y * wx;
+          if (Math.abs(across) < 1e-9) continue;
+          hit = (x * wy - y * wx) / across;
+          const part = (x * ray.y - y * ray.x) / across;
+          if (part < 0 || part > 1) continue;
+        }
+        if (hit < 0.1 || hit > range || (shape.chance && random() > shape.chance)) continue;
+        const mm = Math.round(hit * 1000);
+        if (!distances[i] || mm < distances[i]) distances[i] = mm;
+      }
+    }
+  }
+
+  function scan(cones, car, noisy = true, random = Math.random, shapes = []) {
     const distances = new Uint16Array(count);
     const cos = Math.cos(car.heading), sin = Math.sin(car.heading);
     // Transform each cone into the sensor frame. Only test rays in its angular span.
@@ -34,6 +66,7 @@ const Lidar = (() => {
         if (!distances[index] || mm < distances[index]) distances[index] = mm;
       }
     }
+    if (shapes.length) scanOthers(shapes, car, distances, random);
     if (noisy) {
       for (let i = 0; i < count; i++) {
         if (!distances[i]) continue;
@@ -79,10 +112,13 @@ const Lidar = (() => {
     return bytes;
   }
 
+  // Length of a reply from its fourth letter
+  const replySize = letter => letter === 52 ? 72 : letter === 51 ? 64 : 56;
+
   function decodeCommand(bytes) {
-    // VCU3 answers a scan with motion samples and adds what the board makes of them.
-    const extended = bytes[3] === 51;
-    if (bytes.length !== (extended ? 64 : 56) || bytes[0] !== 86 || bytes[1] !== 67 || bytes[2] !== 85 || (bytes[3] !== 50 && !extended)) return null;
+    // VCU3 answers a scan with motion samples and adds what the board makes of them. VCU4 adds a mask of cones.
+    const extended = bytes[3] === 51 || bytes[3] === 52;
+    if (bytes.length !== replySize(bytes[3]) || bytes[0] !== 86 || bytes[1] !== 67 || bytes[2] !== 85 || (bytes[3] !== 50 && !extended)) return null;
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
     if (crc32(bytes.subarray(0, bytes.length - 4)) !== view.getUint32(bytes.length - 4, true)) return null;
     const steering = view.getInt16(8, true) / 1000;
@@ -101,6 +137,7 @@ const Lidar = (() => {
       target: { x: view.getInt16(14, true) / 1000, y: view.getInt16(16, true) / 1000 },
       cones: rawCones & 0x7fff, mapped: (rawCones & 0x8000) !== 0, line,
       speed: view.getUint16(20, true) / 1000, targetSpeed: view.getUint16(22, true) / 1000,
+      coneMask: bytes[3] === 52 ? view.getBigUint64(60, true) : null,
       motion: extended ? {
         grip: view.getUint16(52, true) / 1000, slip: view.getInt16(54, true) / 1000, limit: view.getUint16(56, true) / 1000,
         wheels: [0, 1, 2, 3].map(i => (bytes[58] >> i & 1) === 1), imu: (bytes[58] >> 4 & 1) === 1,
@@ -109,5 +146,5 @@ const Lidar = (() => {
     };
   }
 
-  return { scan, packet, decodeCommand, rays, range };
+  return { scan, packet, decodeCommand, replySize, rays, range };
 })();

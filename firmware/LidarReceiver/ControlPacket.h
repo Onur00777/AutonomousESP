@@ -2,11 +2,12 @@
 
 #include "Driver.h"
 
-constexpr int commandSize = 64;  // Largest reply
+constexpr int commandSize = 72;  // Largest reply
 
-// VCU2 has 56 bytes. VCU3 answers scans with motion samples and is 8 bytes longer. Returns the size.
+// VCU2 has 56 bytes. VCU3 answers scans with motion samples and is 8 bytes longer. VCU4 also tells which
+// groups of the scan are cones, 8 bytes more. Returns the size.
 inline int encodeCommand(uint8_t (&bytes)[commandSize], uint32_t sequence, const Command& command) {
-  memcpy(bytes, command.sensing ? "VCU3" : "VCU2", 4);
+  memcpy(bytes, !command.sensing ? "VCU2" : command.recognizing ? "VCU4" : "VCU3", 4);
   const auto clampU16 = [](float v) -> uint16_t {
     const long rounded = lroundf(v);
     return uint16_t(rounded < 0 ? 0 : (rounded > 65535 ? 65535 : rounded));
@@ -38,6 +39,7 @@ inline int encodeCommand(uint8_t (&bytes)[commandSize], uint32_t sequence, const
       bytes[size++] = value;
       bytes[size++] = value >> 8;
     }
+    for (int i = 0; command.recognizing && i < 8; ++i) bytes[size++] = uint8_t(command.coneMask >> (8 * i));
   }
   const uint32_t crc = crc32(bytes, size);
   for (int i = 0; i < 4; ++i) bytes[size++] = crc >> (8 * i);
