@@ -1,23 +1,12 @@
-#include "ControlPacket.h"
-
-// Headroom over the 8 KB default. Large buffers still belong in static storage, see tests/stack.cjs.
-SET_LOOP_TASK_STACK_SIZE(16 * 1024);
-
-LidarDecoder decoder;
-LidarScan scan;
-Driver driver;
+#include "Tasks.h"
 
 void setup() {
   Serial.setRxBufferSize(4096);
   Serial.begin(921600);
+  tasks::start();
 }
 
+// The tasks do all the work. End the one that Arduino runs loop() in.
 void loop() {
-  while (Serial.available()) {
-    const int byte = Serial.read();
-    if (byte < 0 || !decoder.push(uint8_t(byte), scan)) continue;
-    const Command command = driver.drive(scan);
-    uint8_t packet[commandSize];
-    Serial.write(packet, encodeCommand(packet, scan.sequence, command));
-  }
+  vTaskDelete(nullptr);
 }

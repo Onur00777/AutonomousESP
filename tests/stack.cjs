@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
-// The driver runs on the Arduino loop task, not on a PC-sized stack. A large local array passes the
+// The driver runs in a FreeRTOS task, not on a PC-sized stack. A large local array passes the
 // closed-loop test on the host and still reboots the ESP32, so check every firmware stack frame.
 const limit = 2048;
 const output = fs.mkdtempSync(path.join(os.tmpdir(), "stack-"));

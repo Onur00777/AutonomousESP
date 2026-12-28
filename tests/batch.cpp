@@ -375,8 +375,15 @@ void misclose(Driver& driver, double metres) {
   map.computeRacingLine();
   map.computeSpeedProfile();
 #else
+#ifndef OLD_PLAN
+  map.stopPlanning();
+#endif
   map.startDraft();
+#ifdef OLD_PLAN  // Firmware before the line was planned on the second core
   while (map.stage != TrackMap::ready) map.advanceDraft();
+#else
+  while (map.plan()) {}
+#endif
   map.commitDraft();
   for (int i = 0; i < map.landmarkCount; ++i) map.anchor[i] = map.landmarks[i].pos;
 #endif
@@ -426,6 +433,9 @@ Run simulate(int level, int seed, const Options& options) {
     const bool lostScan = link() < 0.5;
     if (!(lost && lostScan)) {
       const Command command = driver->drive(reading);
+#if !defined(OLD_PLAN) && !defined(OLD_MAP)
+      for (int k = 0; k < 8 && driver->think(); ++k) {}  // As in vcu.cpp
+#endif
       if (options.trace == seed) {
         const TrackMap& m = driver->map();
         printf("%ld lap%d s=%.2f v=%.2f est=%.2f tgt=%.2f st=%d thr=%d br=%d closed=%d cones=%d", i, car.laps + 1,
@@ -448,8 +458,9 @@ Run simulate(int level, int seed, const Options& options) {
         run.maxSteerJump = std::max(run.maxSteerJump, std::fabs(command.steering * 0.001 - lastSteer));
       lastSteer = command.steering * 0.001;
       if (map.loopClosed && !wasClosed) closedAt = i;
-      // A wrong closure needs the finished line, which follows a few scans after the closure.
-      const bool lineDriven = command.cones & 0x8000;
+      // A wrong closure needs the finished line. How the run ends depends on where the fault strikes, so it always
+      // comes 6 scans after the closure, however fast the line is planned.
+      const bool lineDriven = (command.cones & 0x8000) && i - closedAt >= 6;
       if (map.loopClosed && !injected && (lineDriven || options.misclose == 0) && (i - closedAt) * 0.05 >= options.shiftAfter && (options.shift != 0 || options.misclose != 0)) {
         injected = true;
         Pose2D& p = driver->odometry.pose;

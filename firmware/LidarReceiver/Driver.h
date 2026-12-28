@@ -24,11 +24,16 @@ struct Command {
 
 class Driver {
  public:
+  // Work that no scan waits for: the next slice of a new racing line. May run at the same time as drive().
+  // Returns false when there is nothing to do.
+  bool think() { return trackMap.plan(); }
+
   Command drive(const LidarScan& scan) {
     // +x forward, +y right. No vehicle pose or speed is supplied by the simulator.
     int hits = cluster(scan);
     if (scan.teamCar != teamCar) {
       teamCar = scan.teamCar;
+      trackMap.stopPlanning();  // It reads the profile
       Vehicle::profile() = VehicleProfile();
 #ifdef TEAM_CAR
       if (teamCar) Vehicle::profile() = TEAM_CAR();

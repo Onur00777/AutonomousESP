@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <stdint.h>
 #include <string.h>
 #include "Corridor.h"
@@ -41,17 +42,37 @@ class TrackMap {
   bool loopClosed = false;
   GripLearner learned;
 
+  // One slice of a new racing line. Returns false when there is nothing to do. On the board another task calls
+  // this on the other core while the car drives: it touches only the draft, its own copies and scratch buffers.
+  bool plan() {
+    planning = true;  // Before the look at the state, see stopPlanning()
+    const bool work = state == requested;
+    if (work && advanceDraft()) {
+      int expected = requested;
+      state.compare_exchange_strong(expected, ready);
+    }
+    planning = false;
+    return work;
+  }
+
+  // Drop an unfinished line and wait until no slice is running, a few milliseconds at most.
+  void stopPlanning() {
+    state = idle;
+    while (planning) {}
+  }
+
   void reset() {
+    stopPlanning();
     landmarkCount = 0;
     nodeCount = 0;
     trackLength = 0;
     lastNodeDist = -10.0f;
     poorScans = 0;
     loopClosed = lineReady = false;
-    stage = idle;
     candidateCount = 0;
     scanCount = 0;
     lastStation = 0;
+    planIn = 0;
     blend = 0;
     misfit = shiftEvidence[0] = shiftEvidence[1] = 0;
     lapMisfit = 0;
@@ -128,7 +149,7 @@ class TrackMap {
     if (!lineReady || nodeCount < 16) return false;
     float station = 0;
     bool valid = project(pose, speed, out, station);
-    if (stage == ready && valid && ((fabsf(out.curvature) < 0.02f && fabsf(out.lateral) < 0.5f) || ++waited > 60)) {
+    if (state == ready && valid && ((fabsf(out.curvature) < 0.02f && fabsf(out.lateral) < 0.5f) || ++waited > 60)) {
       const Reference old = out;
       commitDraft();
       valid = project(pose, speed, out, station);
@@ -149,7 +170,7 @@ class TrackMap {
       if (lastStation > 0.75f * trackLength && station < 0.25f * trackLength) {
         lapMisfit = 0;
         learned.finishLap();
-        if (stage == idle) startDraft();
+        planIn = learnFirst;
       }
       lastStation = station;
     }
@@ -211,6 +232,20 @@ class TrackMap {
   }
 
  public:
+  // Until the loop closes, landmarks stand in the order of their firstDist. These bound a search without
+  // changing its result: the first landmark seen at most this far back, and the end of the start zone.
+  int firstWithin(float travelled, float back) const {
+    int first = landmarkCount;
+    while (first > 0 && travelled - landmarks[first - 1].firstDist <= back) --first;
+    return first;
+  }
+
+  int startZoneEnd() const {
+    int end = 0;
+    while (end < landmarkCount && landmarks[end].firstDist <= 32.0f) ++end;
+    return end;
+  }
+
   // Refine vehicle global pose against mapped cone landmarks and propagate known Left/Right sides.
   void localize(Pose2D& pose, float travelled, const Point* cones, int8_t* sides, int detectedCount) {
     if (landmarkCount < 4 || detectedCount < 4) return;
@@ -219,7 +254,9 @@ class TrackMap {
       return;
     }
     {
+      // Before loop closure, only anchor to recently mapped landmarks so start/end drift cannot conflict.
       const float gate = 0.58f;
+      const int first = firstWithin(travelled, 42.0f);
       int matchLm[Odometry::maxCones];
       bool lmUsed[maxLandmarks] = {};
       Point sumLocal = {}, sumWorld = {};
@@ -234,11 +271,9 @@ class TrackMap {
         const Point worldPred = localToWorld(pose, p);
         float bestDist = gate;
         int best = -1;
-        for (int j = 0; j < landmarkCount; ++j) {
+        for (int j = first; j < landmarkCount; ++j) {
           const Landmark& lm = landmarks[j];
           if (lmUsed[j] || lm.obs < 2) continue;
-          // Before loop closure, only anchor to recently mapped landmarks so start/end drift cannot conflict.
-          if (travelled - lm.firstDist > 42.0f) continue;
           const int8_t lmSide = lm.side();
           if (sides[i] && lmSide && sides[i] != lmSide) continue;
           const float d = length(difference(worldPred, lm.pos));
@@ -290,18 +325,15 @@ class TrackMap {
   void update(Pose2D& pose, float travelled, const Point* cones, const int8_t* sides,
               int detectedCount, const Corridor& corridor) {
     if (loopClosed) {
-      if (!lineReady) {
-        // First line after closure. Building it in one scan took up to 80 ms on the board, so the
-        // car keeps driving the visible corridor for a few more scans.
-        for (int i = 0; i < 4 && stage != ready; ++i) advanceDraft();
-        if (stage == ready) {
-          commitDraft();
-          lineReady = true;
-          // The recorded path was rough. A second pass centers better, and the next one is a lap away.
-          startDraft();
-        }
-      } else if (stage != idle && stage != ready) {
-        advanceDraft();
+      // First line after closure. Until plan() has finished it, the car keeps driving the visible corridor.
+      if (!lineReady && state == ready) {
+        commitDraft();
+        lineReady = true;
+        // The recorded path was rough. A second pass centers better, and the next one is a lap away.
+        planIn = learnFirst;
+      } else if (planIn > 0 && --planIn == 0) {
+        if (state == idle) startDraft();
+        else planIn = 1;
       }
       return;
     }
@@ -315,6 +347,7 @@ class TrackMap {
     if (nodeCount >= maxNodes - 2 || landmarkCount >= maxLandmarks - 4) return;
 
     // Fuse current detected cones into global landmark table.
+    const int first = firstWithin(travelled, 55.0f);
     for (int i = 0; i < detectedCount; ++i) {
       const Point p = cones[i];
       const float r2 = p.x * p.x + p.y * p.y;
@@ -324,8 +357,7 @@ class TrackMap {
 
       float nearest = 0.95f;
       int best = -1;
-      for (int j = 0; j < landmarkCount; ++j) {
-        if (travelled - landmarks[j].firstDist > 55.0f) continue;
+      for (int j = first; j < landmarkCount; ++j) {
         const float d = length(difference(world, landmarks[j].pos));
         if (d < nearest) {
           nearest = d;
@@ -369,13 +401,27 @@ class TrackMap {
 
  private:
   static constexpr int maxCandidates = 16;
-  enum { idle = -1, ready = 1000 };
+  // Who owns the draft: the driver when idle or ready, plan() when requested.
+  enum { idle, requested, ready };
+  std::atomic<int> state{idle};
+  std::atomic<bool> planning{false};
 
-  // Work buffers: the refreshed line is built in draft[] over several scans while nodes[] is driven.
+  // What plan() works with. The refreshed line is built in draft[] while nodes[] is driven.
+  struct Post {
+    Point pos;
+    int8_t side;
+  };
+  Post posts[maxLandmarks];
+  int postCount = 0;
+  GripLearner known;
   TrackNode draft[maxNodes];
   int draftCount = 0;
   float draftLength = 0;
-  int stage = idle, cursor = 0, waited = 0;
+  int stage = 0, cursor = 0, waited = 0;
+  // A line is planned within a few scans, with the grip known at its start. So wait for the first corners of the
+  // lap: a profile made before them drove too fast on a slippery track.
+  static constexpr int learnFirst = 25;  // Scans
+  int planIn = 0;
   float lastStation = 0;
   Reference offset = {};
   float blend = 0;
@@ -404,7 +450,7 @@ class TrackMap {
   bool justJumped = false;
   bool mapLost = false;
 
-  // Loop closure runs on the Arduino loop task, whose default stack is only 8 KB. Keep every
+  // The tasks have small stacks, see Tasks.h. Keep every
   // node-sized work buffer here: a 10 KB local array overflowed the stack and rebooted the board.
   TrackNode scratchNodes[maxNodes];
   Point scratchPoints[maxNodes];
@@ -698,16 +744,22 @@ class TrackMap {
   void startDraft() {
     memcpy(draft, nodes, sizeof(TrackNode) * nodeCount);
     draftCount = nodeCount;
+    postCount = 0;
+    for (int j = 0; j < landmarkCount; ++j) {
+      if (landmarks[j].obs >= 2 && landmarks[j].side()) posts[postCount++] = {landmarks[j].pos, landmarks[j].side()};
+    }
+    known = learned;
     stage = cursor = waited = 0;
+    state = requested;  // Last: from here on the draft belongs to plan()
   }
 
-  // One slice of the line rebuild, small enough to share a 50 ms scan with localization.
-  void advanceDraft() {
+  // One slice of the line rebuild. Returns true after the last one.
+  bool advanceDraft() {
     if (stage < 2) {  // Two centering passes
       if (cursor == 0) headDraft();
       const int end = cursor + 32 < draftCount ? cursor + 32 : draftCount;
       for (; cursor < end; ++cursor) centerNode(draft[cursor]);
-      if (cursor < draftCount) return;
+      if (cursor < draftCount) return false;
       cursor = 0;
       if (++stage == 2) resampleUniform();
     } else if (stage == 2) {
@@ -720,8 +772,9 @@ class TrackMap {
     } else {
       finishRacingLine();
       computeSpeedProfile();
-      stage = ready;
+      return true;
     }
+    return false;
   }
 
   void commitDraft() {
@@ -729,7 +782,7 @@ class TrackMap {
     nodeCount = draftCount;
     trackLength = draftLength;
     profileGrip = draftGrip;
-    stage = idle;
+    state = idle;
   }
 
   TrackNode sampleStation(float s) const {
@@ -761,8 +814,7 @@ class TrackMap {
   void reinforceSide(Point world, float travelled, int16_t delta) {
     float nearest = 0.75f;
     int best = -1;
-    for (int j = 0; j < landmarkCount; ++j) {
-      if (travelled - landmarks[j].firstDist > 55.0f) continue;
+    for (int j = firstWithin(travelled, 55.0f); j < landmarkCount; ++j) {
       const float d = length(difference(world, landmarks[j].pos));
       if (d < nearest) {
         nearest = d;
@@ -777,6 +829,7 @@ class TrackMap {
   bool runStartZoneIcp(Pose2D& candidate, const Point* cones, const int8_t* sides,
                        int detectedCount, int& outMatches, float& outRms) const {
     const float gates[4] = {2.4f, 1.45f, 0.85f, 0.55f};
+    const int end = startZoneEnd();
     outMatches = 0;
     outRms = 10.0f;
     for (int iter = 0; iter < 4; ++iter) {
@@ -793,9 +846,9 @@ class TrackMap {
         const Point worldPred = localToWorld(candidate, p);
         float bestDist = gates[iter];
         int best = -1;
-        for (int j = 0; j < landmarkCount; ++j) {
+        for (int j = 0; j < end; ++j) {
           const Landmark& lm = landmarks[j];
-          if (lmUsed[j] || lm.firstDist > 32.0f || lm.obs < 2) continue;
+          if (lmUsed[j] || lm.obs < 2) continue;
           const int8_t lmSide = lm.side();
           if (sides[i] && lmSide && sides[i] != lmSide) continue;
           const float d = length(difference(worldPred, lm.pos));
@@ -851,6 +904,7 @@ class TrackMap {
   // Mean squared distance from detected cones to the start-zone map, saturated so that a cone
   // without a partner counts as a full miss. Cones the first scans could not map are skipped.
   float closureCost(const Pose2D& candidate, const Point* cones, int detectedCount) const {
+    const int end = startZoneEnd();
     float sum = 0;
     int counted = 0;
     for (int i = 0; i < detectedCount; ++i) {
@@ -858,9 +912,9 @@ class TrackMap {
       const Point world = localToWorld(candidate, cones[i]);
       if (world.x < 1.0f) continue;
       float nearest = 0.36f;
-      for (int j = 0; j < landmarkCount; ++j) {
+      for (int j = 0; j < end; ++j) {
         const Landmark& lm = landmarks[j];
-        if (lm.firstDist > 32.0f || lm.obs < 2) continue;
+        if (lm.obs < 2) continue;
         const Point d = difference(world, lm.pos);
         nearest = fminf(nearest, d.x * d.x + d.y * d.y);
       }
@@ -975,18 +1029,17 @@ class TrackMap {
   void centerNode(TrackNode& n) const {
     const float c = cosf(n.yaw), s = sinf(n.yaw);
     float leftSum = 0, leftW = 0, rightSum = 0, rightW = 0;
-    for (int j = 0; j < landmarkCount; ++j) {
-      const Landmark& lm = landmarks[j];
-      if (lm.obs < 2 || !lm.side()) continue;
-      const Point rel = difference(lm.pos, n.center);
+    for (int j = 0; j < postCount; ++j) {
+      const Post& post = posts[j];
+      const Point rel = difference(post.pos, n.center);
       const float along = rel.x * c + rel.y * s;
       const float lat = rel.y * c - rel.x * s;
-      if (fabsf(along) > 3.6f || fabsf(lat) > (loopClosed ? n.halfWidth + 0.8f : 4.2f)) continue;
+      if (fabsf(along) > 3.6f || fabsf(lat) > n.halfWidth + 0.8f) continue;
       const float w = 1.0f / (0.35f + along * along);
-      if (lm.side() < 0 && lat < 0.8f) {
+      if (post.side < 0 && lat < 0.8f) {
         leftSum += w * lat;
         leftW += w;
-      } else if (lm.side() > 0 && lat > -0.8f) {
+      } else if (post.side > 0 && lat > -0.8f) {
         rightSum += w * lat;
         rightW += w;
       }
@@ -1123,9 +1176,9 @@ class TrackMap {
     const float topSpeed = car.topSpeed;
     // Shares of the grip used before learning. The section factors scale them, see Grip.h.
     const float lateralShare = car.lateralShare, driveShare = car.driveShare, brakeShare = car.brakeShare;
-    draftGrip = learned.grip();
+    draftGrip = known.grip();
     float* grip = scratchBound;  // The racing line is finished with this buffer
-    for (int i = 0; i < draftCount; ++i) grip[i] = draftGrip * learned.factor(draft[i].station / draftLength);
+    for (int i = 0; i < draftCount; ++i) grip[i] = draftGrip * known.factor(draft[i].station / draftLength);
 
     for (int i = 0; i < draftCount; ++i) {
       const float kPrev = fabsf(draft[(i + draftCount - 1) % draftCount].curvature);

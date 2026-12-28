@@ -94,6 +94,20 @@ node tests/team.cjs ./vcu --car standard --mission trackdrive --laps 10 --tracks
 
 Pakette zamanın üst baytı görevi taşır: üst 2 bit görev, sonraki bit koni tanıma (`recognize`), alt 5 bit tur sayısı. `VCU3` durum alanında bit 5 görevin bittiğini, bit 8-13 atılan turu gösterir.
 
+## Görevler ve çekirdekler
+
+Firmware iki çekirdeği üç FreeRTOS göreviyle kullanır (`Tasks.h`). FreeRTOS, ESP32'nin Arduino paketinde hazır gelir. Bütün yığınlar ve kuyruk sabit bellektedir.
+
+| Görev | Çekirdek | Öncelik | İş |
+|---|---|---|---|
+| `link` | 0 | 3 | USB'den gelen baytları okur, tamamlanan taramayı kuyruğa koyar |
+| `drive` | 1 | 2 | Taramadan komutu hesaplar ve yanıtı gönderir |
+| `map` | 0 | 1 | Yeni yarış çizgisini kalan zamanda hesaplar |
+
+Kuyruk tek yerliktir ve yeni tarama eskisinin yerine geçer. `map` görevi haritanın kopyasıyla çalışır, `drive` hazır çizgiye tarama başında geçer. Çizgi, turun ilk 25 taramasından sonra planlanır, çünkü araç zeminin tutunmasını ilk virajlarda öğrenir.
+
+Bilgisayardaki testler tek iş parçacığıyla çalışır ve her taramadan sonra 8 dilim plan yapar. `SLICES` ortam değişkeni bunu değiştirir, böylece planın geç veya erken bitmesi denenebilir.
+
 ## Yapay zekâ ile koni tanıma
 
 Pistin çevresindeki insan, lastik, bariyer, ot, direk ve kutular da LiDAR'a yankı verir. Kart, taramadaki her nokta kümesini küçük bir sinir ağına sorar: 12 girdi, 16 ve 8 nöronluk iki katman, tek çıktı. Toplam 353 ağırlık vardır ve hesap 8 bit tam sayılarla yapılır. Karar tek taramayla verilmez, aynı kümenin kanıtı taramalar boyunca toplanır. Koni sayılmayan kümeler haritaya ve koridora girmez, ama konum kestirimi onları izlemeyi sürdürür.
@@ -224,7 +238,7 @@ node tests/match.cjs ./vcu ./batch 5 3
 ./batch --tracks 1-300 --laps 8 --delay 25-42 --loss 1
 ```
 
-Diğer seçenekler: `--grip` (yalnızca simülatörün lastik sürtünmesi), `--level`, `--shift` ve `--shift-after` (poz kayması), `--misclose` (yanlış kapanan harita), `--ghosts` (hayalet koniler), `--csv`, `--trace`. Paket kaybı taramalar ve yanıtlar arasında eşit bölünür. Harita hatası satırları gerçek konileri yalnızca testte kullanır. `-DFIRMWARE` ile başka bir firmware sürümü ölçülebilir, 9ab575a ve öncesi için `-DOLD_MAP` de gerekir. Önceki ve şimdiki sonuçlar [tests/results](tests/results) klasöründedir.
+Diğer seçenekler: `--grip` (yalnızca simülatörün lastik sürtünmesi), `--level`, `--shift` ve `--shift-after` (poz kayması), `--misclose` (yanlış kapanan harita), `--ghosts` (hayalet koniler), `--csv`, `--trace`. Paket kaybı taramalar ve yanıtlar arasında eşit bölünür. Harita hatası satırları gerçek konileri yalnızca testte kullanır. `-DFIRMWARE` ile başka bir firmware sürümü ölçülebilir, 9ab575a ve öncesi için `-DOLD_MAP`, 64aacbe ve öncesi için `-DOLD_PLAN` de gerekir. Önceki ve şimdiki sonuçlar [tests/results](tests/results) klasöründedir.
 
 Harita hatası testi pozu bir koni kaydırır, haritayı bilerek yanlış kapatır ve hayalet koniler ekler. Öğrenme testi sınırları, cezayı ve sıfırlamayı denetler.
 
