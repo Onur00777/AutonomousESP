@@ -1,4 +1,5 @@
 // Closed-loop runs of either car on many tracks at once. The team car needs private/ist27.js and a vcu built with Ist27.h.
+// --missing N (cones gone from the start), --knock N (knocked over after the first lap), --hits on (touched cones fall over)
 // --car standard|team, --sensors off, --fault wheel|stuck|imu (after 8 s), --slip off (the car's own slip control)
 // node tests/team.cjs ./vcu [--tracks 1-100] [--laps 5] [--delay 25-42] [--loss 1] [--grip 1] [--level hard] [--trace seed]
 const { fork, spawn } = require("node:child_process");
@@ -17,16 +18,17 @@ const laps = Number(option("laps", 5)), loss = Number(option("loss", 1)) / 100, 
 const [least, most] = range(option("delay", "25-42"));
 const levels = option("level") ? [option("level")] : ["easy", "medium", "hard"];
 const trace = option("trace"), team = option("car", "team") === "team", sensing = option("sensors", "on") === "on";
+const missing = Number(option("missing", 0)), knocked = Number(option("knock", 0)), hits = option("hits") === "on";
 const fault = option("fault"), faultAt = Number(option("after", 8));
 
 function load() {
   const read = name => fs.readFileSync(path.join(__dirname, "..", name), "utf8");
-  const source = ["track.js", "physics.js", "lidar.js", "sensors.js", ...(team ? ["fourwheel.js", "private/ist27.js"] : [])].map(read).join("\n");
-  return vm.runInNewContext(source + (team ? "\n({ Track, Physics, Lidar, Sensors, FourWheel, TeamCar })" : "\n({ Track, Physics, Lidar, Sensors })"));
+  const source = ["track.js", "physics.js", "lidar.js", "sensors.js", "cones.js", ...(team ? ["fourwheel.js", "private/ist27.js"] : [])].map(read).join("\n");
+  return vm.runInNewContext(source + (team ? "\n({ Track, Physics, Lidar, Sensors, Cones, FourWheel, TeamCar })" : "\n({ Track, Physics, Lidar, Sensors, Cones })"));
 }
 
 async function work(jobs, report) {
-  const { Track, Physics, Lidar, Sensors, FourWheel, TeamCar } = load();
+  const { Track, Physics, Lidar, Sensors, Cones, FourWheel, TeamCar } = load();
   const model = team ? FourWheel.create({ ...TeamCar, friction, ...(option("slip") === "off" ? { slipControl: false } : {}) }) : Physics;
   const body = team ? TeamCar.body : { halfWidth: 0.6, front: 1.5, rear: 1.1 };
   if (!team) Physics.vehicle.grip *= friction;
@@ -43,10 +45,11 @@ async function work(jobs, report) {
     return command;
   }
   for (const { level, seed } of jobs) {
-    const track = Track.generate(seed * 7777, level);
+    const track = Cones.damage(Track.generate(seed * 7777, level));
     const car = model.spawn(track);
     let state = seed;
     const random = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296;
+    if (missing) Cones.remove(track, missing, random);
     const run = { level, seed, times: [], contacts: [], gap: [], result: "ok", mapped: false, slide: 0, where: [] };
     const sensors = Sensors.create(random);
     let speedError = 0, scans = 0, lowest = 9;
@@ -82,6 +85,7 @@ async function work(jobs, report) {
         run.gap[lap] = 9;
         run.contacts[lap] = 0;
         touched.clear();
+        if (knocked && lap === 1) Cones.knockRandom(track, knocked, random);
       }
       if (tick % 2) continue;
       if (team) run.slide = Math.max(run.slide, Math.abs(Math.atan2(car.vy, Math.max(3, car.vx))));
@@ -92,7 +96,7 @@ async function work(jobs, report) {
         const x = c * dx + s * dy, y = Math.abs(c * dy - s * dx);
         const gap = Math.hypot(Math.max(0, x - body.front, -body.rear - x), Math.max(0, y - body.halfWidth)) - 0.16;
         run.gap[lap] = Math.min(run.gap[lap], gap);
-        if (gap < 0 && !touched.has(k)) { touched.add(k); run.contacts[lap]++; run.where.push([lap + 1, x, c * dy - s * dx, car.steering, car.speed, car.ay || 0].map(value => Number(value.toFixed(2)))); }
+        if (gap < 0 && !touched.has(k) && !cone.down) { touched.add(k); if (hits) Cones.knock(track, cone, random); run.contacts[lap]++; run.where.push([lap + 1, x, c * dy - s * dx, car.steering, car.speed, car.ay || 0].map(value => Number(value.toFixed(2)))); }
       });
     }
     report({ ...run, speedError: speedError / Math.max(1, scans), lowest });

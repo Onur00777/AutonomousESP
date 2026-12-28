@@ -113,6 +113,20 @@ struct Corridor {
           }
         }
       }
+      // A cone may be missing. If no pair follows, or only one that skips a place, one row shows the way.
+      if ((left < 0 || length(difference(candidate.center, origin)) > 5.0f) && station < 9.0f) {
+        Gate single;
+        const int cone = oneSided(cones, size, used, sides, origin, heading, width, station, single);
+        if (cone >= 0) {
+          used |= uint64_t(1) << cone;
+          if (sides) sides[cone] = length(difference(cones[cone], single.leftCone)) < 0.01f ? -1 : 1;
+          gates[count++] = single;
+          origin = single.center;
+          heading = single.yaw;
+          station = single.station;
+          continue;
+        }
+      }
       if (left < 0) break;
       used |= (uint64_t(1) << left) | (uint64_t(1) << right);
       if (sides) {
@@ -130,6 +144,50 @@ struct Corridor {
   }
 
  private:
+  // The next gate from a single row: the cone that goes on from the last one of its side, with the lane as
+  // wide as before. Returns the cone, or -1.
+  int oneSided(const Point* cones, int size, uint64_t used, const int8_t* sides, Point origin, float heading,
+               float width, float station, Gate& gate) const {
+    // Before the first gate the car itself stands for it, in the middle of the lane.
+    const Point leftmost = count ? gates[count - 1].leftCone : Point{0, -0.5f * width};
+    const Point rightmost = count ? gates[count - 1].rightCone : Point{0, 0.5f * width};
+    const float spread = count ? 2 : 1;
+    float best = 1000;
+    int found = -1;
+    for (int i = 0; i < size; ++i) {
+      if (used & (uint64_t(1) << i)) continue;
+      for (int side = -1; side <= 1; side += 2) {
+        if (sides && sides[i] == -side) continue;
+        const Point step = difference(cones[i], side < 0 ? leftmost : rightmost);
+        const float spacing = length(step);
+        if (spacing < 1.0f || spacing > 5.2f) continue;
+        // Along an arc the chord points halfway between the directions at its ends.
+        const float half = angleDelta(atan2f(step.y, step.x), heading);
+        if (fabsf(half) > 0.55f) continue;
+        const float yaw = heading + spread * half;
+        const float c = cosf(yaw), s = sinf(yaw);
+        const Point across = {-s * width, c * width};  // From the left cone to the right one
+        const Point center = {cones[i].x - side * 0.5f * across.x, cones[i].y - side * 0.5f * across.y};
+        const Point ahead = difference(center, origin);
+        const float gap = length(ahead);
+        if (ahead.x * cosf(heading) + ahead.y * sinf(heading) < 1.2f || gap > 5.5f) continue;
+        // Nothing may stand in the lane that this row would make.
+        bool free = true;
+        for (int j = 0; j < size && free; ++j) {
+          const Point d = difference(cones[j], center);
+          free = j == i || fabsf(d.x * c + d.y * s) > 1.4f || fabsf(d.y * c - d.x * s) > 0.5f * width - 0.7f;
+        }
+        const float score = spacing + 3 * fabsf(half);
+        if (!free || score >= best) continue;
+        best = score;
+        found = i;
+        const Point other = {cones[i].x - side * across.x, cones[i].y - side * across.y};
+        gate = {center, {}, side < 0 ? cones[i] : other, side < 0 ? other : cones[i], yaw, width, station + gap, 0, 0};
+      }
+    }
+    return found;
+  }
+
   void plan(const Point* cones, int size, uint64_t used) {
     speed = 0;
     if (!count) return;
