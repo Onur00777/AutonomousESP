@@ -269,7 +269,8 @@ class Driver {
     wideScans = wide ? wideScans + 1 : 0;
     bool sliding = wideScans >= 3 || (felt.carSlip > 0.08f && fabsf(along) > 0.45f);
     float used = hypotf(along, across);
-    if (!car.sharedGrip && brake > 0.3f && replies[2].brake > 0.3f) {
+    // Only with a steady pedal: while it moves, the delay is not known well enough to say which request acted.
+    if (!car.sharedGrip && brake > 0.3f && replies[2].brake > 0.3f && fabsf(brake - replies[2].brake) < 0.15f) {
       // This car brakes with a share of the grip that is there. Below the limit the deceleration tells all of
       // it, at the limit the whole acceleration does.
       const float drag = 0.6125f * car.dragArea * v * v / (car.mass * weight) + car.rolling;

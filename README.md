@@ -104,9 +104,15 @@ Firmware iki çekirdeği üç FreeRTOS göreviyle kullanır (`Tasks.h`). FreeRTO
 | `drive` | 1 | 2 | Taramadan komutu hesaplar ve yanıtı gönderir |
 | `map` | 0 | 1 | Yeni yarış çizgisini kalan zamanda hesaplar |
 
-Kuyruk tek yerliktir ve yeni tarama eskisinin yerine geçer. `map` görevi haritanın kopyasıyla çalışır, `drive` hazır çizgiye tarama başında geçer. Çizgi, turun ilk 25 taramasından sonra planlanır, çünkü araç zeminin tutunmasını ilk virajlarda öğrenir.
+Kuyruk tek yerliktir ve yeni tarama eskisinin yerine geçer. `map` görevi haritanın kopyasıyla çalışır, `drive` hazır çizgiye tarama başında geçer. İkinci çizgi, hızlı turun ilk 25 taramasından sonra planlanır, çünkü araç zeminin tutunmasını ilk virajlarda öğrenir.
 
 Bilgisayardaki testler tek iş parçacığıyla çalışır ve her taramadan sonra 8 dilim plan yapar. `SLICES` ortam değişkeni bunu değiştirir, böylece planın geç veya erken bitmesi denenebilir.
+
+### Sürekli yenilenen yarış çizgisi
+
+`map` görevi hızlı turlarda durmadan yeni bir çizgi arar. Her plan, son konilerle ve son tutunma tahminiyle başlar ve en az eğimli çizgiyi değil, **tur süresi en kısa olan çizgiyi** bulmaya çalışır: çizginin bir parçasını biraz kaydırır, hız profilini yeniden hesaplar, tur kısalıyorsa kalır. Plan başına 400 deneme yapar ve bir sonraki plan kaldığı yerden devam eder. Hızla değişen eğim ayrıca ceza alır, çünkü gerçek lastik ve direksiyon onu geç izler.
+
+Plan, düşen tutunmaya hemen uyar, yükselene turda bir kez. Tahmin, lastikler tuttukça yavaşça yükselir. Onu sürekli izleyen bir plan aracı kaydırır.
 
 ## Yapay zekâ ile koni tanıma
 

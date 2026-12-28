@@ -72,7 +72,9 @@ class TrackMap {
     candidateCount = 0;
     scanCount = 0;
     lastStation = 0;
-    planIn = 0;
+    planIn = raiseIn = shapeCount = 0;
+    lapGrip = GripLearner::nominal();
+    dice = 1;
     blend = 0;
     misfit = shiftEvidence[0] = shiftEvidence[1] = 0;
     lapMisfit = 0;
@@ -149,9 +151,10 @@ class TrackMap {
     if (!lineReady || nodeCount < 16) return false;
     float station = 0;
     bool valid = project(pose, speed, out, station);
-    if (state == ready && valid && ((fabsf(out.curvature) < 0.02f && fabsf(out.lateral) < 0.5f) || ++waited > 60)) {
+    if (state == ready && valid && blend <= 0 && ((fabsf(out.curvature) < 0.02f && fabsf(out.lateral) < 0.5f) || ++waited > 60)) {
       const Reference old = out;
       commitDraft();
+      planIn = replanAfter;
       valid = project(pose, speed, out, station);
       offset = {old.lateral - out.lateral, angleDelta(old.heading, out.heading), old.curvature - out.curvature,
                 old.speed - out.speed, old.accel - out.accel};
@@ -166,11 +169,11 @@ class TrackMap {
       blend -= 1.0f / 20;
     }
     if (valid) {
-      // Refresh the line once per lap, when the car passes station 0.
+      // A new lap starts when the car passes station 0.
       if (lastStation > 0.75f * trackLength && station < 0.25f * trackLength) {
         lapMisfit = 0;
         learned.finishLap();
-        planIn = learnFirst;
+        raiseIn = learnFirst;
       }
       lastStation = station;
     }
@@ -329,8 +332,11 @@ class TrackMap {
       if (!lineReady && state == ready) {
         commitDraft();
         lineReady = true;
-        // The recorded path was rough. A second pass centers better, and the next one is a lap away.
-        planIn = learnFirst;
+        // The recorded path was rough. A second pass centers better. From then on plans follow each other.
+        planIn = raiseIn = learnFirst;
+        shapeCount = 0;
+      } else if (raiseIn > 0 && --raiseIn == 0) {
+        lapGrip = learned.grip();
       } else if (planIn > 0 && --planIn == 0) {
         if (state == idle) startDraft();
         else planIn = 1;
@@ -421,11 +427,16 @@ class TrackMap {
   // A line is planned within a few scans, with the grip known at its start. So wait for the first corners of the
   // lap: a profile made before them drove too fast on a slippery track.
   static constexpr int learnFirst = 25;  // Scans
+  static constexpr int replanAfter = 25;  // From one line to the start of the next
   int planIn = 0;
+  // Plans follow a falling grip at once, but a rising one only once per lap. The estimate creeps up while the tyres
+  // hold, and a line that keeps chasing it makes them slide.
+  int raiseIn = 0;
+  float lapGrip = GripLearner::nominal();
   float lastStation = 0;
   Reference offset = {};
   float blend = 0;
-  float profileGrip = GripLearner::nominal(), draftGrip = GripLearner::nominal();
+  float profileGrip = GripLearner::nominal(), draftGrip = GripLearner::nominal(), planGrip = GripLearner::nominal();
 
   Point anchor[maxLandmarks];  // Landmark positions at closure: refinement may not move far from them
   int16_t nearby[maxLandmarks];
@@ -454,7 +465,15 @@ class TrackMap {
   // node-sized work buffer here: a 10 KB local array overflowed the stack and rebooted the board.
   TrackNode scratchNodes[maxNodes];
   Point scratchPoints[maxNodes];
-  float scratchOffset[maxNodes], scratchBound[maxNodes];
+  float scratchOffset[maxNodes], scratchBound[maxNodes], scratchGrip[maxNodes], stretch[maxNodes];
+
+  // Search for the fastest line: offsets from the center, kept from one plan to the next.
+  static constexpr int widest = 16;
+  float shape[maxNodes], undo[2 * widest + 1];
+  int shapeCount = 0;
+  float bestCost = 0, push = 0;
+  int pushAt = 0, pushWidth = 0;
+  uint32_t dice = 1;
 
   float lastNodeDist = -10.0f;
   int poorScans = 0;
@@ -749,7 +768,9 @@ class TrackMap {
       if (landmarks[j].obs >= 2 && landmarks[j].side()) posts[postCount++] = {landmarks[j].pos, landmarks[j].side()};
     }
     known = learned;
+    planGrip = fminf(lapGrip, learned.grip());
     stage = cursor = waited = 0;
+    push = 0;
     state = requested;  // Last: from here on the draft belongs to plan()
   }
 
@@ -764,15 +785,27 @@ class TrackMap {
       if (++stage == 2) resampleUniform();
     } else if (stage == 2) {
       startRacingLine();
-      ++stage;
+      stage = shapeCount ? 3 + 12 : stage + 1;
     } else if (stage < 3 + 12) {
       // Coarse strides first, so long corners converge in few sweeps.
       const int pass = stage++ - 3;
       relaxRacingLine(pass < 4 ? 4 : (pass < 8 ? 2 : 1), 15);
     } else {
+      const bool first = stage == 3 + 12, last = !lineReady || stage == 3 + 12 + tries;
+      if (!first && !last) {
+        ++stage;
+        improveLine();
+        return false;
+      }
       finishRacingLine();
       computeSpeedProfile();
-      return true;
+      bestCost = lineCost();
+      ++stage;
+      if (last) {
+        shapeCount = lineReady ? draftCount : 0;
+        memcpy(shape, scratchOffset, sizeof(float) * draftCount);
+      }
+      return last;
     }
     return false;
   }
@@ -1125,10 +1158,17 @@ class TrackMap {
     Point* normal = scratchPoints;
     for (int i = 0; i < draftCount; ++i) {
       normal[i] = {-sinf(draft[i].yaw), cosf(draft[i].yaw)};
+      // Start from the shape of the last plan. The number of nodes may have changed a little.
       shift[i] = 0;
+      if (shapeCount) {
+        const float at = float(i) * shapeCount / draftCount;
+        const int k = int(at) % shapeCount;
+        shift[i] = shape[k] + (at - int(at)) * (shape[(k + 1) % shapeCount] - shape[k]);
+      }
       // Body half width, cone radius and tracking reserve, plus nose overhang in tight corners.
       maxOff[i] = bound(draft[i].halfWidth - Vehicle::profile().lineReserve - Vehicle::profile().noseSwing * fabsf(draft[i].curvature), 0.15f, 1.6f);
-      draft[i].racing = draft[i].center;
+      shift[i] = bound(shift[i], -maxOff[i], maxOff[i]);
+      draft[i].racing = {draft[i].center.x + normal[i].x * shift[i], draft[i].center.y + normal[i].y * shift[i]};
     }
   }
 
@@ -1153,6 +1193,64 @@ class TrackMap {
     }
   }
 
+  // What the search makes smaller: the lap time of the profile, plus a little for steering that the car has to
+  // follow on top of that.
+  float lineCost() const {
+    float time = 0, unrest = 0;
+    for (int i = 0; i < draftCount; ++i) {
+      const TrackNode& a = draft[i];
+      const TrackNode& b = draft[(i + 1) % draftCount];
+      time += 2 * stretch[i] / (a.speed + b.speed);
+      const float change = (b.curvature - a.curvature) * a.speed;
+      unrest += change * change;
+    }
+    return time + unrestCost * unrest;
+  }
+
+  // Push a piece of the line sideways and keep that if the lap gets faster. A push that helped is tried again.
+  void improveLine() {
+    if (push == 0) {
+      const auto roll = [this](int sides) {
+        dice = dice * 1664525u + 1013904223u;
+        return int((dice >> 16) % uint32_t(sides));
+      };
+      static const int widths[] = {3, 5, 9, widest};
+      static const float steps[] = {0.04f, 0.1f, 0.25f};
+      pushAt = roll(draftCount);
+      pushWidth = widths[roll(4)];
+      push = steps[roll(3)] * (roll(2) ? 1 : -1);
+    }
+    const auto place = [this](int i, float offset) {
+      scratchOffset[i] = offset;
+      draft[i].racing = {draft[i].center.x + scratchPoints[i].x * offset, draft[i].center.y + scratchPoints[i].y * offset};
+    };
+    bool moved = false;
+    for (int k = -pushWidth; k <= pushWidth; ++k) {
+      const int i = (pushAt + k + draftCount) % draftCount;
+      const float bump = 1 - float(k * k) / float((pushWidth + 1) * (pushWidth + 1));
+      const float offset = bound(scratchOffset[i] + push * bump * bump, -scratchBound[i], scratchBound[i]);
+      undo[k + pushWidth] = scratchOffset[i];
+      moved |= fabsf(offset - scratchOffset[i]) > 0.005f;
+      place(i, offset);
+    }
+    float cost = bestCost;
+    if (moved) {
+      finishRacingLine();
+      computeSpeedProfile();
+      cost = lineCost();
+    }
+    if (cost < bestCost - 1e-5f) {
+      bestCost = cost;
+      return;
+    }
+    for (int k = -pushWidth; k <= pushWidth; ++k) place((pushAt + k + draftCount) % draftCount, undo[k + pushWidth]);
+    push = 0;
+  }
+
+  static constexpr int tries = 400;  // Per plan. The next plan goes on from there.
+  // Curvature that changes quickly at speed. The profile knows nothing of it, but real tyres and steering follow late.
+  static constexpr float unrestCost = 1.0f;
+
   void finishRacingLine() {
     // Recompute stations, tangents, and signed Menger curvatures along the optimized racing line.
     draftLength = 0;
@@ -1161,7 +1259,8 @@ class TrackMap {
       const Point a = draft[(i + draftCount - 1) % draftCount].racing;
       const Point b = draft[i].racing;
       const Point c = draft[(i + 1) % draftCount].racing;
-      draftLength += length(difference(c, b));
+      stretch[i] = length(difference(c, b));
+      draftLength += stretch[i];
       draft[i].yaw = atan2f(c.y - a.y, c.x - a.x);
 
       const Point ab = difference(b, a), bc = difference(c, b), ac = difference(c, a);
@@ -1176,8 +1275,8 @@ class TrackMap {
     const float topSpeed = car.topSpeed;
     // Shares of the grip used before learning. The section factors scale them, see Grip.h.
     const float lateralShare = car.lateralShare, driveShare = car.driveShare, brakeShare = car.brakeShare;
-    draftGrip = known.grip();
-    float* grip = scratchBound;  // The racing line is finished with this buffer
+    draftGrip = planGrip;
+    float* grip = scratchGrip;
     for (int i = 0; i < draftCount; ++i) grip[i] = draftGrip * known.factor(draft[i].station / draftLength);
 
     for (int i = 0; i < draftCount; ++i) {
@@ -1199,7 +1298,7 @@ class TrackMap {
     for (int pass = 0; pass < 2; ++pass) {
       for (int i = 0; i < draftCount; ++i) {
         const int next = (i + 1) % draftCount;
-        const float ds = length(difference(draft[next].racing, draft[i].racing));
+        const float ds = stretch[i];
         const float v = draft[i].speed;
         const float pressure = 0.6125f * v * v;
         const float load = car.mass * 9.81f + pressure * car.liftArea;
@@ -1218,7 +1317,7 @@ class TrackMap {
     for (int pass = 0; pass < 2; ++pass) {
       for (int i = draftCount - 1; i >= 0; --i) {
         const int prev = (i + draftCount - 1) % draftCount;
-        const float ds = length(difference(draft[i].racing, draft[prev].racing));
+        const float ds = stretch[prev];
         const float v = draft[i].speed;
         const float pressure = 0.6125f * v * v;
         const float load = car.mass * 9.81f + pressure * car.liftArea;
