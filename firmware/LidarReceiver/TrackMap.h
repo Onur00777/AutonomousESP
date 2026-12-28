@@ -1196,15 +1196,18 @@ class TrackMap {
   // What the search makes smaller: the lap time of the profile, plus a little for steering that the car has to
   // follow on top of that.
   float lineCost() const {
-    float time = 0, unrest = 0;
+    float time = 0, unrest = 0, risk = 0;
     for (int i = 0; i < draftCount; ++i) {
       const TrackNode& a = draft[i];
       const TrackNode& b = draft[(i + 1) % draftCount];
       time += 2 * stretch[i] / (a.speed + b.speed);
       const float change = (b.curvature - a.curvature) * a.speed;
       unrest += change * change;
+      // Nearness to the edge that the line may not cross, 0 to 1 over the last piece
+      const float near = bound(1 + (fabsf(scratchOffset[i]) - scratchBound[i]) / 0.3f, 0, 1);
+      risk += near * near * a.speed;
     }
-    return time + unrestCost * unrest;
+    return time + unrestCost * unrest + riskCost * risk;
   }
 
   // Push a piece of the line sideways and keep that if the lap gets faster. A push that helped is tried again.
@@ -1250,6 +1253,7 @@ class TrackMap {
   static constexpr int tries = 400;  // Per plan. The next plan goes on from there.
   // Curvature that changes quickly at speed. The profile knows nothing of it, but real tyres and steering follow late.
   static constexpr float unrestCost = 1.0f;
+  static constexpr float riskCost = 0.0005f;  // A cone costs more than a line right beside it can win
 
   void finishRacingLine() {
     // Recompute stations, tangents, and signed Menger curvatures along the optimized racing line.
@@ -1277,6 +1281,8 @@ class TrackMap {
     const float lateralShare = car.lateralShare, driveShare = car.driveShare, brakeShare = car.brakeShare;
     draftGrip = planGrip;
     float* grip = scratchGrip;
+    const float late = car.yawTime + car.steerTime + 0.05f * car.steerScansLate;
+    const float swing = late > 0 ? 0.4f * 9.81f / late : 0;  // Lateral acceleration per second and grip
     for (int i = 0; i < draftCount; ++i) grip[i] = draftGrip * known.factor(draft[i].station / draftLength);
 
     for (int i = 0; i < draftCount; ++i) {
@@ -1291,6 +1297,13 @@ class TrackMap {
         draft[i].speed = topSpeed;
       } else {
         draft[i].speed = fminf(topSpeed, sqrtf(baseLatGrip / (effK - aeroLatFactor)));
+      }
+      // Turning over from one side to the other takes real tyres and steering a while. Too fast through an S,
+      // the car runs wide in the middle of it.
+      if (swing > 0) {
+        const float over = fabsf(draft[(i + 1) % draftCount].curvature - draft[(i + draftCount - 1) % draftCount].curvature);
+        const float way = stretch[i] + stretch[(i + draftCount - 1) % draftCount];
+        draft[i].speed = fminf(draft[i].speed, cbrtf(swing * grip[i] * way / fmaxf(1e-4f, over)));
       }
     }
 

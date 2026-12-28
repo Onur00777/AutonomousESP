@@ -142,7 +142,7 @@ function print(runs) {
       return done.length ? (sum(done.map(run => run.times[i])) / done.length).toFixed(3) : "-";
     });
     console.log(`${level.padEnd(6)} ${mine.length} runs | not finished ${bad.length} (lap 2+: ${bad.filter(run => run.times.length).length}) | contacts lap 1: ${sum(mine.map(run => run.contacts[0]))}, ` +
-      `lap 2+: ${sum(later)} (${later.filter(Boolean).length} runs) | min gap lap 2+: ${Math.min(...mine.flatMap(run => run.gap.slice(1))).toFixed(2)} m | not mapped ${mine.filter(run => !run.mapped).length} | ` +
+      `lap 2+: ${sum(later)} (${later.filter(Boolean).length} runs) | close runs ${mine.filter(run => Math.min(...run.gap.slice(1)) < 0.1).length} | min gap lap 2+: ${Math.min(...mine.flatMap(run => run.gap.slice(1))).toFixed(2)} m | not mapped ${mine.filter(run => !run.mapped).length} | ` +
       `speed error ${Math.sqrt(sum(mine.map(run => run.speedError)) / mine.length).toFixed(2)} m/s | lowest grip felt ${(sum(mine.map(run => run.lowest)) / mine.length).toFixed(2)} | largest slide ${(Math.max(...mine.map(run => run.slide)) * 57.3).toFixed(0)} deg\n       lap time ${times.join(" ")}`);
     if (mission !== "free") {
       const past = mine.filter(run => run.past !== undefined).map(run => run.past);

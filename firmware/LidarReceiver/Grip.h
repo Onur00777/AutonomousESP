@@ -82,7 +82,7 @@ class GripLearner {
       friction = fmaxf(0.5f * nominal(), friction + 0.4f * (used - friction));
       slipped = true;
     } else if (!sliding && used > (shared ? 0.7f : 0.85f) * friction) {
-      friction = fminf(nominal(), friction + (shared ? 0.005f : 0.003f));  // Holding well: try a little more, or a low value stays
+      friction = fminf(nominal(), friction + 0.003f);  // Holding well: try a little more, or a low value stays
     }
     if (used > friction) {
       friction = fminf(nominal(), friction + 0.5f * (used - friction));  // It held, so there is more
