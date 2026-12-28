@@ -44,7 +44,7 @@ const SerialLink = (() => {
   }
 
   async function readCommands() {
-    const buffer = new Uint8Array(56);
+    const buffer = new Uint8Array(64);
     let used = 0;
     while (state === "open") {
       const { value, done } = await reader.read();
@@ -52,11 +52,13 @@ const SerialLink = (() => {
       for (const byte of value) {
         if (!used && byte !== 86) continue;
         buffer[used++] = byte;
-        if (used < buffer.length) continue;
-        const decoded = Lidar.decodeCommand(buffer);
+        // VCU3 replies are longer than VCU2 ones.
+        const length = used > 3 && buffer[3] === 51 ? 64 : 56;
+        if (used < length) continue;
+        const decoded = Lidar.decodeCommand(buffer.subarray(0, length));
         if (!decoded) {
           const next = buffer.indexOf(86, 1);
-          used = next < 0 ? 0 : buffer.length - next;
+          used = next < 0 || next >= length ? 0 : length - next;
           if (used) buffer.copyWithin(0, next);
           continue;
         }
@@ -101,14 +103,14 @@ const SerialLink = (() => {
     }
   }
 
-  function send(distances, sequence, milliseconds, teamCar) {
+  function send(distances, sequence, milliseconds, teamCar, motion) {
     if (state !== "open" || pending) return;
     const now = performance.now();
     for (const [id, sentAt] of outstanding) {
       if (now - sentAt > 200) outstanding.delete(id);
     }
     outstanding.set(sequence, now);
-    pending = writer.write(Lidar.packet(distances, sequence, milliseconds, teamCar))
+    pending = writer.write(Lidar.packet(distances, sequence, milliseconds, teamCar, motion))
       .then(() => {
         sent++;
         if (state === "open") show("Tarama " + sent + " · VCU komutu " + confirmed);

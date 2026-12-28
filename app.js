@@ -13,18 +13,22 @@ let lapTimes = [];
 // The team car appears only where its data file is present.
 const teamModel = typeof TeamCar === "undefined" ? null : FourWheel.create(TeamCar);
 let model = Physics;
+let sensors = Sensors.create(), ground = 1;
+const dryGrip = Physics.vehicle.grip;
 
 function sample() {
   distances = Lidar.scan(track.cones, car, byId("noise").checked);
   const hits = distances.filter(mm => mm > 0).length;
   byId("scanInfo").textContent = "LiDAR · 20 Hz · " + hits + "/360 ölçüm";
-  if (!paused) SerialLink.send(distances, sequence++ >>> 0, Math.round(ticks * 1000 / 120), model === teamModel);
+  if (!paused) SerialLink.send(distances, sequence++ >>> 0, Math.round(ticks * 1000 / 120), model === teamModel, sensors.latest(car));
 }
 
 function reset() {
   SerialLink.invalidate();
   car = model.spawn(track);
   car.livery = model === teamModel ? "team" : "standard";
+  sensors = Sensors.create();
+  setGround(ground);
   ticks = 0;
   accumulator = 0;
   lapTimes = [];
@@ -54,6 +58,36 @@ function chooseCar(name) {
   for (const button of document.querySelectorAll("[data-car]")) button.setAttribute("aria-pressed", button.dataset.car === name);
   byId("wheels").hidden = model !== teamModel;
   reset();
+}
+
+// Friction of the road. The board is not told, it has to feel it.
+function setGround(share) {
+  ground = share;
+  Physics.vehicle.grip = dryGrip * share;
+  if (teamModel) teamModel.spec.friction = share;
+  for (const button of document.querySelectorAll("[data-ground]")) {
+    button.setAttribute("aria-pressed", Number(button.dataset.ground) === share);
+  }
+}
+
+const lamps = ["Ön sol", "Ön sağ", "Arka sol", "Arka sağ", "IMU"].map(name => {
+  const lamp = document.createElement("span");
+  lamp.textContent = name;
+  byId("lamps").append(lamp);
+  return lamp;
+});
+
+function showFeeling(motion) {
+  lamps.forEach((lamp, i) => {
+    const good = motion && (i < 4 ? motion.wheels[i] : motion.imu);
+    lamp.className = !motion ? "" : good ? "good" : "bad";
+    lamp.title = !motion ? "Veri yok" : good ? "Kullanılıyor" : "Arızalı, kullanılmıyor";
+  });
+  const grip = motion?.grip, limit = motion?.limit;
+  byId("gripValue").textContent = motion ? "μ " + grip.toFixed(2) : "—";
+  byId("gripBar").style.width = motion ? Math.min(100, grip / 1.8 * 100) + "%" : "0";
+  byId("limitValue").textContent = motion ? "%" + Math.round(limit * 100) + " · kayma %" + Math.round(motion.slip * 100) : "—";
+  byId("limitBar").style.width = motion ? limit * 100 + "%" : "0";
 }
 
 // Front left, front right, rear left, rear right
@@ -169,6 +203,7 @@ byId("generator").onsubmit = event => {
 };
 byId("cars").hidden = !teamModel;
 for (const button of document.querySelectorAll("[data-car]")) button.onclick = () => chooseCar(button.dataset.car);
+for (const button of document.querySelectorAll("[data-ground]")) button.onclick = () => setGround(Number(button.dataset.ground));
 byId("shuffle").onclick = randomTrack;
 byId("openEditor").onclick = drawTrack;
 byId("pause").onclick = pause;
@@ -198,8 +233,9 @@ function frame(now) {
   byId("status").classList.toggle("paused", !command);
   byId("perception").textContent = command ? "ESP32 · " +
     (command.mapped ? "Global çizgi · " : "SLAM keşif · ") + command.cones + " koni · " +
-    (command.speed * 3.6).toFixed(1) + " km/sa" : (model === teamModel ? "ESP32 · Komut yok: kartta IST27 firmware'i olmalı" : "ESP32 · Komut bekleniyor");
+    (command.speed * 3.6).toFixed(1) + " km/sa" : "ESP32 · Komut yok: güncel firmware yüklü mü?";
   byId("targetSpeed").textContent = command ? (command.targetSpeed * 3.6).toFixed(1) + " km/sa" : "—";
+  showFeeling(command?.motion);
   if (!paused) {
     accumulator += elapsed;
     while (accumulator >= dt) {
@@ -210,6 +246,7 @@ function frame(now) {
         showLaps();
       }
       ticks++;
+      sensors.read(car, dt, byId("fault").value || null);
       if (ticks % 6 === 0) sample();
       accumulator -= dt;
     }

@@ -44,6 +44,23 @@ node tests/team.cjs ./vcu --tracks 1-60 --laps 6
 
 Kart, takım aracını paketin başlığından tanır: standart araçta `LDR2`, takım aracında `LDRT`. Paketin geri kalanı aynıdır.
 
+## IMU ve teker hızı
+
+`sensors.js` her taramayla birlikte son 100 ms'nin 12 IMU ve teker hızı ölçümünü gönderir. Ölçümler gürültülüdür, her koşuda farklı sabit hataları vardır. Kart gerçek hızı veya zemini bilmez.
+
+- **Hareket filtresi** ([Motion.h](firmware/LidarReceiver/Motion.h)): Frende en hızlı, gazda en yavaş teker en az kayandır, hız ona göre düzeltilir. Dört teker birbirini denetler, uymayan sensör kullanılmaz. IMU donarsa kart yalnızca LiDAR ve araç modeliyle sürmeye devam eder.
+- **Tutunma:** Lastikler kaymaya başlayınca ölçülen ivme zeminin sınırını gösterir. Tahmin düşünce hız hemen azalır, araç sorunsuz tutundukça yavaşça yükselir.
+- **Çekiş sınırı:** En az iki teker fazla kayarsa gaz ve fren kısılır. Tek tekeri yakalayan hızlı döngü 20 Hz'de yapılamaz, araç modelinin motor denetiminde kalır.
+
+Sayfadaki **Zemin** ve **Sensör arızası** seçenekleri bunları sürüş sırasında denemek içindir.
+
+```sh
+node tests/team.cjs ./vcu --car standard --grip 0.85 --tracks 1-30 --laps 3
+node tests/team.cjs ./vcu --car standard --fault imu --tracks 1-12 --laps 3
+```
+
+Paket başlığı `LDS2` (takım aracında `LDST`) olur ve 904 bayttır: sensörsüz paketin CRC'sinden önce 12 örnek, her biri 7 × int16 (ax, ay cm/s², dönüş hızı mrad/s, dört teker hızı cm/s). Yanıt `VCU3` 64 bayttır, `VCU2`'ye tutunma, kayma, çekiş sınırı ve sensör durumunu ekler. Eski paketler de çalışır.
+
 ## Simülasyon sınırları
 
 - `track.js` kapalı bir kübik B-spline üretir. Viraj yarıçapını ve uzak pist bölümleri arasındaki mesafeyi kontrol eder. Pist geometrisi simülatörün dünya modelidir.

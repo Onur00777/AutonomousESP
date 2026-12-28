@@ -12,6 +12,7 @@
   <!-- Team data, only on the team's own computers. Without it the page offers the standard car alone. -->
   <script defer src="private/ist27.js"></script>
   <script defer src="lidar.js"></script>
+  <script defer src="sensors.js"></script>
   <script defer src="serial.js"></script>
   <script defer src="scenery.js"></script>
   <script defer src="cockpit.js"></script>
@@ -39,6 +40,20 @@
           <button type="button" data-car="standard" aria-pressed="true">Standart</button>
           <button type="button" data-car="team" aria-pressed="false">IST27</button>
         </div>
+      </div>
+      <div class="cars">
+        <div class="levelLabel" id="groundLabel">Zemin</div>
+        <div class="segments" role="group" aria-labelledby="groundLabel">
+          <button type="button" data-ground="1" aria-pressed="true">Kuru</button>
+          <button type="button" data-ground="0.85" aria-pressed="false">Kaygan</button>
+        </div>
+        <label for="fault">Sensör arızası</label>
+        <select id="fault">
+          <option value="">Yok</option>
+          <option value="wheel">Ön sol teker sensörü sustu</option>
+          <option value="stuck">Arka sağ teker sensörü takıldı</option>
+          <option value="imu">IMU dondu</option>
+        </select>
       </div>
       <form id="generator">
         <h2>Pist <span class="mode" id="source"></span></h2>
@@ -78,6 +93,14 @@
           <div><dt>Tepe hız</dt><dd id="peak"></dd></div>
           <div><dt>Motor gücü</dt><dd id="power"></dd></div>
         </dl>
+        <div id="feeling">
+          <div class="meter">ESP32'nin hissettiği</div>
+          <div class="lamps" id="lamps"></div>
+          <div class="meter">Tutunma <span id="gripValue"></span></div>
+          <div class="bar"><i id="gripBar"></i></div>
+          <div class="meter">Çekiş sınırı <span id="limitValue"></span></div>
+          <div class="bar"><i id="limitBar"></i></div>
+        </div>
         <div id="wheels" hidden>
           <div class="meter">Tekerler <span id="force"></span></div>
           <div class="wheelGrid" id="wheelGrid"></div>

@@ -46,7 +46,7 @@ class Driver {
       odometry.rebase();
       travelledTo = {};
     }
-    if (odometry.sensing) {
+    if (odometry.fused) {
       if (!sessionReset) feelGrip();
     } else if (!sessionReset && !trackMap.jumped()) {
       const float travelled = hypotf(odometry.pose.x - travelledTo.x, odometry.pose.y - travelledTo.y);

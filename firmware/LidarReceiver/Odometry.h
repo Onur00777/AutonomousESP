@@ -22,6 +22,7 @@ class Odometry {
   Vehicle vehicle;
   MotionFilter sensors;
   bool sensing = false;  // The last scan came with motion samples
+  bool fused = false;    // They were good enough to measure the motion. If not, model and LiDAR do it alone.
   Pose2D pose = {};
   float distance = 0;
   float requestedBend = 0;  // Mean curvature the steering asked for in the last update, without tyre slip
@@ -97,7 +98,8 @@ class Odometry {
           sensors.update(scan.motion[index < 0 ? 0 : index], vehicle.steering, active.throttle - active.brake);
         }
       }
-      if (sensing) {
+      fused = sensing && sensors.imuGood;
+      if (fused) {
         // Measured motion replaces the one that the model expected from the commands.
         vehicle.speed = sensors.speed;
         vehicle.position = sensors.position;
@@ -175,7 +177,7 @@ class Odometry {
                                   meanOld.y - (sy * meanNew.x + cy * meanNew.y)};
 
             // EKF-style innovation gating and fusion with kinematic prediction.
-            const float alpha = sensing ? (sensors.imuGood ? 0.2f : 0.5f) : (matches >= 7 ? 0.65f : 0.45f);
+            const float alpha = fused ? 0.2f : (matches >= 7 ? 0.65f : 0.45f);
             lidarYaw = icpYaw;
             const float yawInnov = bound(angleDelta(icpYaw, vehicle.yaw), -0.14f, 0.14f);
             const float dxInnov = bound(icpPos.x - vehicle.position.x, -0.35f, 0.35f);
@@ -191,11 +193,12 @@ class Odometry {
         const float arcScale = halfTurn > 0.02f ? (halfTurn / sinf(halfTurn)) : 1.0f;
         const float arcDist = stepDist * arcScale;
         const float measuredSpeed = arcDist / dt + 0.5f * (predictedSpeed - initialSpeed);
-        if (sensing) {
+        if (fused) {
           sensors.compare(measuredSpeed, lidarYaw, dt);
           vehicle.speed = sensors.speed;
         } else {
           vehicle.speed = fmaxf(0.0f, predictedSpeed + 0.40f * bound(measuredSpeed - predictedSpeed, -2.5f, 2.5f));
+          sensors.speed = vehicle.speed;
         }
 
         // Retain briefly occluded cones (with their Left/Right labels!) in the current sensor frame.
