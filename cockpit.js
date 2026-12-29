@@ -319,7 +319,7 @@ const Cockpit = (() => {
 
   // The path computed by the ESP32, painted on the road as a ribbon.
   function plan(ctx, view, line, mapped, accent) {
-    const points = [{ x: 0, y: 0 }, ...line];
+    const points = Renderer.curve(line);
     // A wide faint ribbon under the narrow one makes it glow.
     for (const [half, strength] of [[0.24, 0.22], [0.09, 1]]) ribbon(ctx, view, points, mapped, accent, half, strength);
   }

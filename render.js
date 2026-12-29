@@ -8,6 +8,27 @@ const Renderer = (() => {
     return { x: x + width / 2, y: y + height / 2, width, height };
   }
 
+  // The board sends a few points of its line. A smooth curve from the car through all of them (centripetal Catmull-Rom).
+  function curve(line) {
+    const last = line.at(-1), before = line.at(-2) ?? { x: 0, y: 0 };
+    const p = [{ x: -2, y: 0 }, { x: 0, y: 0 }, ...line, { x: 2 * last.x - before.x, y: 2 * last.y - before.y }];
+    const mix = (a, b, from, to, t) => {
+      const share = (t - from) / (to - from);
+      return { x: a.x + share * (b.x - a.x), y: a.y + share * (b.y - a.y) };
+    };
+    const points = [p[1]];
+    for (let i = 1; i < p.length - 2; i++) {
+      const t = [0];
+      for (let k = 0; k < 3; k++) t.push(t[k] + Math.sqrt(Math.max(0.01, Math.hypot(p[i + k].x - p[i + k - 1].x, p[i + k].y - p[i + k - 1].y))));
+      for (let step = 1; step <= 8; step++) {
+        const at = t[1] + step / 8 * (t[2] - t[1]);
+        const a = mix(p[i - 1], p[i], t[0], t[1], at), b = mix(p[i], p[i + 1], t[1], t[2], at), c = mix(p[i + 1], p[i + 2], t[2], t[3], at);
+        points.push(mix(mix(a, b, t[0], t[2], at), mix(b, c, t[1], t[3], at), t[1], t[2], at));
+      }
+    }
+    return points;
+  }
+
   function stroke(ctx, points, color, width) {
     ctx.beginPath();
     for (const p of points) ctx.lineTo(p.x, p.y);
@@ -293,7 +314,7 @@ const Renderer = (() => {
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(0, 0);
-      for (const point of command.line) ctx.lineTo(point.x * scale, point.y * scale);
+      for (const point of curve(command.line)) ctx.lineTo(point.x * scale, point.y * scale);
       ctx.stroke();
     }
     if (command?.target.x) {
@@ -392,7 +413,7 @@ const Renderer = (() => {
         ctx.lineJoin = "round";
         ctx.beginPath();
         ctx.moveTo(car.x, car.y);
-        for (const p of command.line) {
+        for (const p of curve(command.line)) {
           ctx.lineTo(car.x + c * p.x - s * p.y, car.y + s * p.x + c * p.y);
         }
         ctx.stroke();
@@ -412,5 +433,5 @@ const Renderer = (() => {
       y: view.y + (event.clientY - box.top - box.height / 2) / view.scale, reach: Math.max(0.5, 12 / view.scale) };
   }
 
-  return { create, grid, road, terrain, locate };
+  return { create, curve, grid, road, terrain, locate };
 })();
