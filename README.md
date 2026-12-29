@@ -130,6 +130,24 @@ Takım aracında hızlı turların direksiyonunu `Mpc.h` seçer. Standart araç 
 
 Çizgi araması kukalara yakınlığı da maliyete katar, hız profili de S virajında yön değiştirmenin zaman aldığını bilir.
 
+## İdeal turla kıyaslama
+
+`tests/ideal.cjs`, simülatör fiziğinin izin verdiği en hızlı turu bilgisayarda arar ve sürülen en hızlı turla karşılaştırır. Pisti, konileri ve tutunmayı baştan bilir, karta hiçbir şey göndermez. Hatasız bir sürücü ve anında tepki varsaydığı için sonuç biraz iyimserdir: gerçek konumu gecikmesiz bilen basit bir kontrolcü standart araçta bu süreye en çok %3-6 yaklaşabildi.
+
+```bash
+node tests/team.cjs ./vcu --car standard --tracks 2801-2816 --laps 5 --ideal on
+```
+
+Standart araç, kuru zemin, zorluk başına 16 pist:
+
+| Zorluk | En hızlı tur | İdeal | Fark | Kukalara bırakılan pay | Çizgi | Viraj hızı | Fren | Çıkış |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Kolay | 10,08 s | 9,71 s | %3,8 | 0,10 s | 0,14 s | 0,02 s | 0,13 s | -0,03 s |
+| Orta | 11,53 s | 10,77 s | %7,1 | 0,32 s | 0,12 s | 0,05 s | 0,22 s | 0,05 s |
+| Zor | 15,17 s | 13,38 s | %13,3 | 0,99 s | -0,02 s | 0,13 s | 0,43 s | 0,26 s |
+
+Kukalara bırakılan pay, ideal çizginin kukalardan fazladan 0,55 m uzak durmasının bedelidir (`--room`). Kalan sütunlar sürülen çizginin bu çizgiye göre kaybını ve aracın kendi çizgisinde tutunmayı nerede tam kullanmadığını gösterir. Sıfırın biraz altındaki değerler hesabın hata payıdır.
+
 ## Yapay zekâ ile koni tanıma
 
 Pistin çevresindeki insan, lastik, bariyer, ot, direk ve kutular da LiDAR'a yankı verir. Kart, taramadaki her nokta kümesini küçük bir sinir ağına sorar: 12 girdi, 16 ve 8 nöronluk iki katman, tek çıktı. Toplam 353 ağırlık vardır ve hesap 8 bit tam sayılarla yapılır. Karar tek taramayla verilmez, aynı kümenin kanıtı taramalar boyunca toplanır. Koni sayılmayan kümeler haritaya ve koridora girmez, ama konum kestirimi onları izlemeyi sürdürür.

@@ -1,5 +1,6 @@
 // Closed-loop runs of either car on many tracks at once. The team car needs private/ist27.js and a vcu built with Ist27.h.
 // --wet N (stretches of the road with 70 to 80 % of the grip)
+// --ideal on (compare the fastest lap with the best one that physics allow, see ideal.cjs), --room M (distance to the cones that the line keeps)
 // --net off (do not tell cones from other objects)
 // --objects N (people, tyres, barriers, grass, posts and boxes beside the track)
 // --missing N (cones gone from the start), --knock N (knocked over after the first lap), --hits on (touched cones fall over)
@@ -29,6 +30,7 @@ const objectCount = Number(option("objects", 0));
 const missing = Number(option("missing", 0)), knocked = Number(option("knock", 0)), hits = option("hits") === "on";
 const cut = Number(option("cut", 0)), straight = option("halt") === "straight";
 const mission = option("mission", "free");
+const ideal = option("ideal") === "on" && require("./ideal.cjs");
 const fault = option("fault"), faultAt = Number(option("after", 8));
 
 function load() {
@@ -42,6 +44,7 @@ async function work(jobs, report) {
   const model = team ? FourWheel.create({ ...TeamCar, friction, ...(option("slip") === "off" ? { slipControl: false } : {}) }) : Physics;
   const body = team ? TeamCar.body : { halfWidth: 0.6, front: 1.5, rear: 1.1 };
   if (!team) Physics.vehicle.grip *= friction;
+  const limits = ideal && (team ? ideal.measured(FourWheel, { ...TeamCar, friction }) : ideal.standard(Physics.vehicle));
   const vcu = spawn(process.argv[2]);
   let buffer = Buffer.alloc(0), wake = null, sequence = 0;
   vcu.stdout.on("data", chunk => { buffer = buffer.length ? Buffer.concat([buffer, chunk]) : chunk; wake?.(); });
@@ -66,6 +69,7 @@ async function work(jobs, report) {
     const run = { level, seed, times: [], contacts: [], gap: [], result: "ok", mapped: false, slide: 0, where: [] };
     const sensors = Sensors.create(random);
     let speedError = 0, scans = 0, lowest = 9;
+    let trail = [], quickest = null;
     const pending = [], touched = new Set();
     let active = { steering: 0, throttle: 0, brake: 1 }, answered = 0, arrival = 0, lap = 0, silent = 0, halt = null;
     run.gap[0] = 9;
@@ -105,10 +109,14 @@ async function work(jobs, report) {
         }
         if (tick > 120 * 40 * Math.max(2, Missions.list[mission].laps)) { run.result = "did not finish: " + state.text; break; }
       }
+      if (ideal) trail.push([car.x, car.y, car.speed]);
       if (car.offTrack) { run.result = "off in lap " + (car.laps + 1); break; }
       if (car.laps > lap && !Missions.tracks[level]) {
         run.times.push(car.elapsed - run.times.reduce((a, b) => a + b, 0));
         lap = car.laps;
+        // The first lap explores, so it does not count.
+        if (lap > 1 && (!quickest || trail.length < quickest.length)) quickest = trail;
+        trail = trail.slice(-1);
         run.gap[lap] = 9;
         run.contacts[lap] = 0;
         touched.clear();
@@ -126,6 +134,7 @@ async function work(jobs, report) {
         if (gap < 0 && !touched.has(k) && !cone.down) { touched.add(k); if (hits) Cones.knock(track, cone, random); run.contacts[lap]++; run.where.push([lap + 1, x, c * dy - s * dx, car.steering, car.speed, car.ay || 0].map(value => Number(value.toFixed(2)))); }
       });
     }
+    if (ideal && quickest) run.loss = ideal.compare(track, limits, quickest, Number(option("room", team ? 0.59 : 0.55)), Number(option("tries", 40000)));
     report({ ...run, speedError: speedError / Math.max(1, scans), lowest });
   }
   vcu.stdin.end();
@@ -152,6 +161,12 @@ function print(runs) {
       const trials = mine.filter(run => run.trials?.length), column = i => trials.map(run => run.trials[i]).filter(Boolean);
       console.log(`       stops ${Math.min(...past).toFixed(1)} to ${Math.max(...past).toFixed(1)} m behind the line` +
         (trials.length ? " | times " + trials[0].trials.map((_, i) => (sum(column(i)) / column(i).length).toFixed(3)).join(" ") : ""));
+    }
+    const compared = mine.filter(run => run.loss);
+    if (compared.length) {
+      const part = name => sum(compared.map(run => run.loss[name])) / compared.length;
+      console.log(`       fastest lap ${part("driven").toFixed(2)} s, ideal ${part("ideal").toFixed(2)} s (${(100 * (part("driven") / part("ideal") - 1)).toFixed(1)} % slower) | ` +
+        `lost: room to the cones ${part("safety").toFixed(2)}, line ${part("line").toFixed(2)}, corner speed ${part("corner").toFixed(2)}, braking ${part("braking").toFixed(2)}, exit ${part("exit").toFixed(2)} s | body outside ${part("outside").toFixed(3)}`);
     }
     if (option("where")) console.log("       contacts [lap, cone x, cone y, steering, speed, ay]: " + mine.flatMap(run => run.where.map(w => run.seed + ":" + w.join())).slice(0, 40).join("  "));
     if (bad.length) console.log("       " + bad.slice(0, 14).map(run => run.seed + " " + run.result).join(", "));
