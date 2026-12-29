@@ -38,7 +38,7 @@ struct VehicleProfile {
   float imuAhead = 0;      // Distance of the IMU ahead of the rear axle
   float lengthGrip = 1;    // Tyre friction along the car relative to the one in a corner
   // Room the body needs beside the line: racing line, its nose swing per curvature, and discovery lap.
-  float lineReserve = 1.27f, noseSwing = 1.2f, corridorReserve = 1.35f, clearWidth = 1.12f;
+  float lineReserve = 1.31f, noseSwing = 1.2f, corridorReserve = 1.35f, clearWidth = 1.12f;
   float lateralShare = 0.955f, driveShare = 0.98f, brakeShare = 0.94f;  // Of the grip, before learning
   float reachTime = 0.11f;      // How far ahead errors to the line are steered out, s. A slow car needs longer.
   float highestFactor = 1.04f;  // How far a track section may be learned above those shares

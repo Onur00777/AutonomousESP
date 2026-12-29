@@ -114,6 +114,16 @@ Bilgisayardaki testler tek iş parçacığıyla çalışır ve her taramadan son
 
 Plan, düşen tutunmaya hemen uyar, yükselene turda bir kez. Tahmin, lastikler tuttukça yavaşça yükselir. Onu sürekli izleyen bir plan aracı kaydırır.
 
+### Zemin haritası
+
+Kart tutunmayı tek sayı olarak değil, pistin 32 bölümü için ayrı ayrı tutar (`Grip.h`). Bir bölümün değeri yalnızca araç oradayken değişir: kayınca düşer, sınırda tutununca yavaşça yükselir. Böylece kaygan bir viraj bir sonraki turda hatırlanır ve kuru yerleri yavaşlatmaz. Hiç sınıra gelinmemiş bölümler, bilinenlerin ortalamasını kullanır.
+
+Sayfadaki "Islak bölgeler" pistin rastgele yerlerinde tutunmayı %70-80'e düşürür. Karta bu bilgi verilmez. Testte `--wet N` aynı işi yapar:
+
+```bash
+node tests/team.cjs ./vcu --car standard --wet 3 --tracks 1-20 --laps 5
+```
+
 ### Öngörülü kontrol (MPC)
 
 Takım aracında hızlı turların direksiyonunu `Mpc.h` seçer. Standart araç gecikmesiz döndüğü için modelden kazanmaz ve eski kontrolü kullanır. Aracın modelini 1 saniye (20 adım) ileri sarar ve çizgiye en yakın kalan direksiyon dizisini hesaplar. Direksiyon ve lastik gecikmesi, arka aksın kayması ve tutunma sınırı modelin içindedir. Yalnızca ilk adım uygulanır, sonraki tarama yeniden hesaplar. Model çizgiden taşacağını görürse hız önceden düşer. Arka aksın kaymasını ve dönüş miktarını araç sürerken ölçüp düzeltir.

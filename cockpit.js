@@ -187,6 +187,19 @@ const Cockpit = (() => {
     ctx.restore();
   }
 
+  // Wet road: a dark film that mirrors the sky, stronger further away
+  function water(ctx, view, track) {
+    const { local, project } = view;
+    for (const { points } of track.wet || []) {
+      const edge = (p, side) => local({ x: p.x - Math.sin(p.heading) * side * track.width / 2, y: p.y + Math.cos(p.heading) * side * track.width / 2 });
+      for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1], b = points[i], corners = [edge(a, -1), edge(a, 1), edge(b, 1), edge(b, -1)];
+        if (corners.some(q => q.x < 1 - back) || corners[0].x > 90) continue;
+        polygon(ctx, corners.map(q => project(q)), `rgba(150, 195, 225, ${Math.min(0.5, 0.2 + corners[0].x / 90)})`);
+      }
+    }
+  }
+
   // People, tyres, barriers and the like. All sizes in metres, y points up from the ground.
   function thing(ctx, view, object) {
     const { local, project, focal } = view;
@@ -574,6 +587,7 @@ const Cockpit = (() => {
     texture(ctx, view, car, "grassCoarse", 9, 5, 70, 0.9);
     texture(ctx, view, car, "grassFine", 34, 1.2, 13, 0.85);
     road(ctx, view, track, car);
+    water(ctx, view, track);
     if (command?.line.length) plan(ctx, view, command.line, command.mapped, car.livery === "team" ? [56, 182, 230] : [181, 250, 100]);
     objects(ctx, view, scene, track, sun);
     if (scene.theme.light < 1) {

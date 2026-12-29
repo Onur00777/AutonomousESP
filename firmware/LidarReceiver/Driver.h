@@ -309,7 +309,10 @@ class Driver {
   void explore(Command& result, Point goal, float bend, int count) {
     const float curvature = 2 * goal.y / fmaxf(1, goal.x * goal.x + goal.y * goal.y);
     const float effCurv = fmaxf(0.0f, fabsf(curvature) - 0.012f);
-    const float latGrip = corridor.gripScale * (12.6f + 0.0058f * ahead.speed * ahead.speed);
+    // The corridor speed already carries the caution of the first lap. Taking it twice made the car leave the track
+    // now and then after a wrong map had been dropped at speed.
+    const float share = Vehicle::profile().sharedGrip ? corridor.gripScale : ahead.grip / 1.45f;
+    const float latGrip = share * (12.6f + 0.0058f * ahead.speed * ahead.speed);
     const float curveCap = effCurv > 1e-4f ? sqrtf(latGrip / effCurv) : 60.0f;
     const float rawLimit = fminf(corridor.speed, curveCap);
     if (filteredLimit <= 0.1f || rawLimit <= filteredLimit) {

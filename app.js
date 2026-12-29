@@ -14,7 +14,7 @@ let lapTimes = [];
 const teamModel = typeof TeamCar === "undefined" ? null : FourWheel.create(TeamCar);
 let model = Physics;
 let mission = "free", referee = null;
-let objects = [], objectCount = 0;
+let objects = [], objectCount = 0, wetCount = 0;
 const recentScans = new Map();  // By sequence, to show what the board says about which scan
 let sensors = Sensors.create(), ground = 1;
 const dryGrip = Physics.vehicle.grip;
@@ -64,6 +64,7 @@ function useTrack(next, source) {
   byId("cones").textContent = track.cones.length;
   conesChanged();
   placeObjects(objectCount);
+  placeWater(wetCount);
   setCamera(camera);
   reset();
 }
@@ -128,6 +129,15 @@ function showWheels() {
     card.classList.toggle("braking", wheel.torque < -5);
     card.classList.toggle("sliding", Math.abs(wheel.slip) > 0.12 || Math.abs(wheel.angle) > 0.14);
   });
+}
+
+// Wet stretches of the road. The board is not told about them either.
+function placeWater(count) {
+  wetCount = count;
+  track.wet = Physics.wet(track, count);
+  for (const button of document.querySelectorAll("[data-wet]")) {
+    button.setAttribute("aria-pressed", Number(button.dataset.wet) === count);
+  }
 }
 
 function placeObjects(count) {
@@ -292,6 +302,7 @@ byId("cars").hidden = !teamModel;
 for (const [name, { name: title }] of Object.entries(Missions.list)) byId("mission").add(new Option(title, name));
 byId("mission").onchange = () => chooseMission(byId("mission").value);
 for (const button of document.querySelectorAll("[data-car]")) button.onclick = () => chooseCar(button.dataset.car);
+for (const button of document.querySelectorAll("[data-wet]")) button.onclick = () => placeWater(Number(button.dataset.wet));
 for (const button of document.querySelectorAll("[data-objects]")) button.onclick = () => placeObjects(Number(button.dataset.objects));
 for (const button of document.querySelectorAll("[data-ground]")) button.onclick = () => setGround(Number(button.dataset.ground));
 byId("shuffle").onclick = randomTrack;

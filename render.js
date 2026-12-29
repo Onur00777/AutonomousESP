@@ -129,6 +129,17 @@ const Renderer = (() => {
     }
   }
 
+  function water(ctx, track) {
+    ctx.strokeStyle = "rgba(90, 165, 215, 0.5)";
+    ctx.lineWidth = track.width;
+    ctx.lineCap = "butt";
+    for (const { points } of track.wet || []) {
+      ctx.beginPath();
+      points.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+      ctx.stroke();
+    }
+  }
+
   // Objects beside the track, seen from above
   function things(ctx, objects, scale) {
     const colors = { person: "#e98a5b", tyres: "#15181b", barrier: "#d8453a", grass: "#7fa04a", post: "#b9c2c8", box: "#a27a4e" };
@@ -309,7 +320,7 @@ const Renderer = (() => {
       if (!width || !height) return;
       placed.delete(canvas);
       if (camera === "cockpit") {
-        const view = [width, height, ratio, zoom, car.x, car.y, car.heading, car.steering, camera, track.damage, track.objects?.length].join(",");
+        const view = [width, height, ratio, zoom, car.x, car.y, car.heading, car.steering, camera, track.damage, track.objects?.length, track.wet?.length].join(",");
         if (cachedView === view && cachedTrack === track && lastCommand === command) return;
         if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
           canvas.width = Math.round(width * ratio);
@@ -348,7 +359,7 @@ const Renderer = (() => {
       const x = follow ? car.x : box.x, y = follow ? car.y : box.y;
       placed.set(canvas, { x, y, scale });
       const view = [width, height, ratio, x, y, scale, track.damage].join(",");
-      const vehiclePose = [car.x, car.y, car.heading, car.steering, track.objects?.length].join(",");
+      const vehiclePose = [car.x, car.y, car.heading, car.steering, track.objects?.length, track.wet?.length].join(",");
       if (cachedTrack === track && cachedView === view && lastVehicle === vehiclePose && lastCommand === command) return;
       lastVehicle = vehiclePose;
       lastCommand = command;
@@ -387,6 +398,7 @@ const Renderer = (() => {
         ctx.stroke();
         ctx.restore();
       }
+      water(ctx, track);
       if (!compact) things(ctx, track.objects || [], scale);
       vehicle(ctx, car, scale, compact);
     };
