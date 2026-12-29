@@ -19,6 +19,17 @@ class GripLearner {
 
   float grip() const { return friction; }
 
+  // Grip at a position along the lap, 0 to 1. A section that never showed its limit counts like the others together.
+  float gripAt(float along) const {
+    const float s = along * sections - 0.5f + sections;
+    const int i = int(s);
+    const float t = s - i, a = felt(i % sections), b = felt((i + 1) % sections);
+    return fminf(a, b) + (a < b ? t : 1 - t) * fabsf(b - a);
+  }
+
+  // Where the car is on the closed map, or below 0.
+  void moveTo(float along) { place = along; }
+
   // Factor on the speed profile's grip at a position along the lap, 0 to 1.
   float factor(float along) const {
     const float s = along * sections - 0.5f + sections;
@@ -87,6 +98,29 @@ class GripLearner {
     if (used > friction) {
       friction = fminf(nominal(), friction + 0.5f * (used - friction));  // It held, so there is more
     }
+    if (place < 0) return;
+    // The same for this part of the track alone. It keeps what it learned until the car comes by again.
+    Section& s = section[index(place)];
+    const float now = felt(index(place));
+    if (slides >= 3 && settled && used < now) {
+      s.local = fmaxf(0.5f * nominal(), now + 0.4f * (used - now));
+      s.proof = fminf(1, s.proof + 0.34f);
+    } else if (!sliding && used > 0.85f * now) {
+      s.local = fminf(nominal(), fmaxf(now + 0.003f, used));
+      s.proof = fminf(1, s.proof + 0.1f);
+    }
+    // Between corners the estimate goes to what the map knows, not to the dry value.
+    if (slides < 3) friction += 0.2f * (fminf(friction + 0.02f, gripAt(place)) - friction);
+  }
+
+  // Grip that all sections with evidence have together
+  void summarize() {
+    float sum = 0.5f * nominal(), weight = 0.5f;
+    for (const Section& s : section) {
+      sum += s.proof * s.local;
+      weight += s.proof;
+    }
+    common = sum / weight;
   }
 
   // Tracking of the racing line at a position along the lap.
@@ -101,6 +135,7 @@ class GripLearner {
 
   // Once per lap: small steps up where the car had margin, a large one down where it was at the limit.
   void finishLap() {
+    summarize();
     for (int i = 0; i < sections; ++i) {
       Section& s = section[i];
       if (!s.seen || s.strain <= 1) continue;
@@ -124,8 +159,11 @@ class GripLearner {
   struct Section {
     float factor = 1, ceiling = highestFactor(), strain = 0;
     bool seen = false, penalized = false;
+    float local = nominal(), proof = 0;  // Grip felt here, and how sure that is, 0 to 1
   };
   Section section[sections];
+  float place = -1, common = nominal();
+  float felt(int i) const { return common + section[i].proof * (section[i].local - common); }
 
   struct Turn {
     float requested, measured, distance, dt;

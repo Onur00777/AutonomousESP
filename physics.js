@@ -30,6 +30,24 @@ const Physics = (() => {
     return Math.sqrt(nearest);
   }
 
+  // Wet stretches of the road. Each one is a list of points along the center with the share of the grip left there.
+  function wet(track, count, random = Math.random) {
+    const points = track.center, size = points.length, step = track.length ? track.length / size : Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y);
+    return Array.from({ length: count }, () => {
+      const from = Math.floor(random() * size), long = Math.round((15 + random() * 20) / step), share = 0.7 + random() * 0.1;
+      return { share, points: Array.from({ length: long }, (_, i) => points[(from + i) % size]) };
+    });
+  }
+
+  // Share of the dry grip under the car.
+  function surface(track, car) {
+    const reach = (track.width / 2 + 0.5) ** 2;
+    for (const patch of track.wet || []) {
+      if (patch.points.some(p => (p.x - car.x) ** 2 + (p.y - car.y) ** 2 < reach)) return patch.share;
+    }
+    return 1;
+  }
+
   function checkGate(track, car, previousX, previousY) {
     const gate = track.center[Math.round(car.nextGate * track.center.length / 4) % track.center.length];
     const dx = Math.cos(gate.heading), dy = Math.sin(gate.heading);
@@ -56,7 +74,7 @@ const Physics = (() => {
     const pressure = 0.5 * 1.225 * v * v;
     const load = vehicle.mass * 9.81 + pressure * vehicle.liftArea;
     const drag = pressure * vehicle.dragArea + vehicle.rolling * load;
-    const grip = vehicle.grip * load;
+    const grip = vehicle.grip * surface(track, car) * load;
     const limit = grip / (vehicle.mass * Math.max(v * v, 0.01));
     const curvature = clamp(Math.tan(car.steering) / wheelbase, -limit, limit);
     const lateral = vehicle.mass * v * v * curvature;
@@ -79,5 +97,5 @@ const Physics = (() => {
     checkGate(track, car, previousX, previousY);
   }
 
-  return { spawn, step, distanceToRoad, checkGate, maxSteering, vehicle };
+  return { spawn, step, distanceToRoad, checkGate, wet, surface, maxSteering, vehicle };
 })();

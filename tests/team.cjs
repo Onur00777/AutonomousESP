@@ -1,4 +1,5 @@
 // Closed-loop runs of either car on many tracks at once. The team car needs private/ist27.js and a vcu built with Ist27.h.
+// --wet N (stretches of the road with 70 to 80 % of the grip)
 // --net off (do not tell cones from other objects)
 // --objects N (people, tyres, barriers, grass, posts and boxes beside the track)
 // --missing N (cones gone from the start), --knock N (knocked over after the first lap), --hits on (touched cones fall over)
@@ -23,6 +24,7 @@ const [least, most] = range(option("delay", "25-42"));
 const levels = ["acceleration", "skidpad"].includes(option("mission")) ? [option("mission")] : option("level") ? [option("level")] : ["easy", "medium", "hard"];
 const trace = option("trace"), team = option("car", "team") === "team", sensing = option("sensors", "on") === "on";
 const recognize = option("net", "on") === "on";
+const wetCount = Number(option("wet", 0));
 const objectCount = Number(option("objects", 0));
 const missing = Number(option("missing", 0)), knocked = Number(option("knock", 0)), hits = option("hits") === "on";
 const cut = Number(option("cut", 0)), straight = option("halt") === "straight";
@@ -59,6 +61,7 @@ async function work(jobs, report) {
     let state = seed;
     const random = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296;
     const objects = objectCount ? Objects.place(track, objectCount, random) : [];
+    if (wetCount) track.wet = Physics.wet(track, wetCount, random);
     if (missing) Cones.remove(track, missing, random);
     const run = { level, seed, times: [], contacts: [], gap: [], result: "ok", mapped: false, slide: 0, where: [] };
     const sensors = Sensors.create(random);

@@ -114,7 +114,7 @@ const FourWheel = (() => {
         const settle = Math.min(1, pace * dt / spec.relaxation);
         w.angle += (-across / pace - w.angle) * settle;
         const slip = (w.speed * radius - along) / pace;
-        const force = tyreForces(tyre, load[i], slip, w.angle, spec.friction ?? 1);
+        const force = tyreForces(tyre, load[i], slip, w.angle, (spec.friction ?? 1) * (car.surface ?? 1));
         const drag = spec.rolling * load[i] * radius * Math.sign(w.speed);
         // Semi-implicit in the wheel speed, which reacts much faster than the car.
         const inertia = spec.wheelInertia + dt * radius * radius * force.stiffness / pace * (Math.abs(slip) < 0.08 ? 1 : 0.1);
@@ -156,6 +156,7 @@ const FourWheel = (() => {
       car.brake = clamp(input.brake, 0, 1);
       const moving = car.speed > 0 || car.elapsed > 0 || car.throttle > 0;
       const previousX = car.x, previousY = car.y;
+      car.surface = Physics.surface(track, car);
       let power = 0, imuX = 0, imuY = 0;
       for (let i = 0; i < substeps; i++) {
         power += advance(car, car.throttle, car.offTrack ? Math.max(car.brake, 0.2) : car.brake, target, dt / substeps) / substeps;

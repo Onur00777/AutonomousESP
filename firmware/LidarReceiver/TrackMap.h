@@ -30,6 +30,7 @@ class TrackMap {
     float station;
     float curvature;
     float speed;
+    float grip;  // That the speed was planned with
     float distAtRecord;
   };
 
@@ -72,8 +73,7 @@ class TrackMap {
     candidateCount = 0;
     scanCount = 0;
     lastStation = 0;
-    planIn = raiseIn = shapeCount = 0;
-    lapGrip = GripLearner::nominal();
+    planIn = shapeCount = 0;
     dice = 1;
     blend = 0;
     misfit = shiftEvidence[0] = shiftEvidence[1] = 0;
@@ -174,12 +174,12 @@ class TrackMap {
       if (lastStation > 0.75f * trackLength && station < 0.25f * trackLength) {
         lapMisfit = 0;
         learned.finishLap();
-        raiseIn = learnFirst;
       }
       lastStation = station;
+      learned.moveTo(station / trackLength);
     }
     // The profile was computed for an older grip estimate. Slow down at once if the grip has dropped.
-    const float drop = fminf(1, learned.grip() / profileGrip);
+    const float drop = valid ? fminf(1, learned.grip() / fmaxf(0.1f, sampleStation(station).grip)) : 1;
     out.speed *= sqrtf(drop);
     out.accel *= drop;
     return valid;
@@ -341,10 +341,8 @@ class TrackMap {
         commitDraft();
         lineReady = true;
         // The recorded path was rough. A second pass centers better. From then on plans follow each other.
-        planIn = raiseIn = learnFirst;
+        planIn = learnFirst;
         shapeCount = 0;
-      } else if (raiseIn > 0 && --raiseIn == 0) {
-        lapGrip = learned.grip();
       } else if (planIn > 0 && --planIn == 0) {
         if (state == idle) startDraft();
         else planIn = 1;
@@ -437,14 +435,9 @@ class TrackMap {
   static constexpr int learnFirst = 25;  // Scans
   static constexpr int replanAfter = 25;  // From one line to the start of the next
   int planIn = 0;
-  // Plans follow a falling grip at once, but a rising one only once per lap. The estimate creeps up while the tyres
-  // hold, and a line that keeps chasing it makes them slide.
-  int raiseIn = 0;
-  float lapGrip = GripLearner::nominal();
   float lastStation = 0;
   Reference offset = {}, exact = {};
   float blend = 0;
-  float profileGrip = GripLearner::nominal(), draftGrip = GripLearner::nominal(), planGrip = GripLearner::nominal();
 
   Point anchor[maxLandmarks];  // Landmark positions at closure: refinement may not move far from them
   int16_t nearby[maxLandmarks];
@@ -776,7 +769,6 @@ class TrackMap {
       if (landmarks[j].obs >= 2 && landmarks[j].side()) posts[postCount++] = {landmarks[j].pos, landmarks[j].side()};
     }
     known = learned;
-    planGrip = fminf(lapGrip, learned.grip());
     stage = cursor = waited = 0;
     push = 0;
     state = requested;  // Last: from here on the draft belongs to plan()
@@ -822,7 +814,6 @@ class TrackMap {
     memcpy(nodes, draft, sizeof(TrackNode) * draftCount);
     nodeCount = draftCount;
     trackLength = draftLength;
-    profileGrip = draftGrip;
     state = idle;
   }
 
@@ -848,6 +839,7 @@ class TrackMap {
     out.halfWidth = a.halfWidth + t * (b.halfWidth - a.halfWidth);
     out.curvature = a.curvature + t * (b.curvature - a.curvature);
     out.speed = a.speed + t * (b.speed - a.speed);
+    out.grip = a.grip + t * (b.grip - a.grip);
     out.station = s;
     return out;
   }
@@ -1287,11 +1279,14 @@ class TrackMap {
     const float topSpeed = car.topSpeed;
     // Shares of the grip used before learning. The section factors scale them, see Grip.h.
     const float lateralShare = car.lateralShare, driveShare = car.driveShare, brakeShare = car.brakeShare;
-    draftGrip = planGrip;
     float* grip = scratchGrip;
     const float late = car.yawTime + car.steerTime + 0.05f * car.steerScansLate;
     const float swing = late > 0 ? 0.4f * 9.81f / late : 0;  // Lateral acceleration per second and grip
-    for (int i = 0; i < draftCount; ++i) grip[i] = draftGrip * known.factor(draft[i].station / draftLength);
+    for (int i = 0; i < draftCount; ++i) {
+      const float along = draft[i].station / draftLength;
+      draft[i].grip = known.gripAt(along);
+      grip[i] = draft[i].grip * known.factor(along);
+    }
 
     for (int i = 0; i < draftCount; ++i) {
       const float kPrev = fabsf(draft[(i + draftCount - 1) % draftCount].curvature);
@@ -1324,7 +1319,7 @@ class TrackMap {
         const float pressure = 0.6125f * v * v;
         const float load = car.mass * 9.81f + pressure * car.liftArea;
         const float resist = car.dragArea * pressure + car.rolling * load;
-        const float traction = fminf(0.985f * draftGrip, driveShare * grip[i]) * load;
+        const float traction = fminf(0.985f * draft[i].grip, driveShare * grip[i]) * load;
         const float latForce = fminf(0.99f * traction, car.mass * v * v * fabsf(draft[i].curvature));
         const float availForce = sqrtf(fmaxf(0.0f, traction * traction - latForce * latForce));
         const float motorForce = Vehicle::driveForce(v, 1.0f);
