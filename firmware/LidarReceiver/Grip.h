@@ -28,7 +28,11 @@ class GripLearner {
   }
 
   // Where the car is on the closed map, or below 0.
-  void moveTo(float along) { place = along; }
+  void moveTo(float along) {
+    // All that the first lap could tell. Real tyres look worse in it than they are, so believe half of that.
+    if (place < 0) common = before += Vehicle::profile().sharedGrip ? 0.5f * (nominal() - before) : 0;
+    place = along;
+  }
 
   // Factor on the speed profile's grip at a position along the lap, 0 to 1.
   float factor(float along) const {
@@ -98,7 +102,10 @@ class GripLearner {
     if (used > friction) {
       friction = fminf(nominal(), friction + 0.5f * (used - friction));  // It held, so there is more
     }
-    if (place < 0) return;
+    if (place < 0) {
+      before += 0.007f * (friction - before);
+      return;
+    }
     // The same for this part of the track alone. It keeps what it learned until the car comes by again.
     Section& s = section[index(place)];
     const float now = felt(index(place));
@@ -115,7 +122,7 @@ class GripLearner {
 
   // Grip that all sections with evidence have together
   void summarize() {
-    float sum = 0.5f * nominal(), weight = 0.5f;
+    float sum = 0.5f * before, weight = 0.5f;
     for (const Section& s : section) {
       sum += s.proof * s.local;
       weight += s.proof;
@@ -162,7 +169,7 @@ class GripLearner {
     float local = nominal(), proof = 0;  // Grip felt here, and how sure that is, 0 to 1
   };
   Section section[sections];
-  float place = -1, common = nominal();
+  float place = -1, common = nominal(), before = nominal();
   float felt(int i) const { return common + section[i].proof * (section[i].local - common); }
 
   struct Turn {

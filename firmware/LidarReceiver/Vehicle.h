@@ -42,7 +42,7 @@ struct VehicleProfile {
   float lateralShare = 0.955f, driveShare = 0.98f, brakeShare = 0.94f;  // Of the grip, before learning
   float reachTime = 0.11f;      // How far ahead errors to the line are steered out, s. A slow car needs longer.
   float highestFactor = 1.04f;  // How far a track section may be learned above those shares
-  float discoveryShare = 1;  // Of the grip that the discovery lap uses
+  float discoveryShare = 0.85f;  // Of the grip that the discovery lap uses
   float reaction = 0;        // Time from seeing a corner to braking for it, kept free in the discovery lap, s
   int steerChoices = 5;      // Steering offsets that the discovery lap weighs against each other
 };
